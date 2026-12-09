@@ -2,7 +2,7 @@
   "name": "serial-bridge",
   "displayName": "涂鸦硬件联调 · 串口与探针",
   "description": "涂鸦扫码与 DP 联调、本机或远端登录、UART/CMSIS-DAP/J-Link 本机直连或 SSH 映射，以及可调整的多通道日志工作台。",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "leslie",
   "license": "MIT",
   "engines": {

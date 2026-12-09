@@ -43,8 +43,8 @@ class Element {
   fire(type, extra) { this.handlers.get(type)?.({ target: this, preventDefault() {}, ...extra }); }
 }
 
-function mount(saved = {}) {
-  const markup = html({}, {});
+function mount(saved = {}, options = {}) {
+  const markup = html({}, {}, options);
   const sent = [], states = [], frames = [], timers = [];
   const nodes = new Map();
   let receive;
@@ -93,6 +93,78 @@ const active = {
   homes, homeId: 'home-a', devices, deviceId: 'device-a',
   schema: schemas, dps: { '1': true, '2': 29 }, serialPath: '', remote: {},
 };
+
+test('embedded connection settings collapse after authorization and preserve a manual reopen',()=>{
+  const p=mount({}, {embedded:true});
+  p.snapshot({phase:'signedOut',loginLocation:'remote',loginHost:'fixture-nas',remote:{running:false}});
+  assert.equal(p.node('connectionSettings').open,true);
+  p.snapshot({...active,loginLocation:'remote',loginHost:'fixture-nas',remote:{running:true,host:'fixture-nas'}});
+  assert.equal(p.node('connectionSettings').open,false);
+  assert.match(p.node('connectionSummary').textContent,/fixture-nas/);
+  assert.equal(p.node('remoteHostRow').hidden,true,'remote login already selected the NAS host');
+  p.node('connectionSettings').open=true;
+  p.snapshot({...active,loginLocation:'remote',loginHost:'fixture-nas',remote:{running:true,host:'fixture-nas'}});
+  assert.equal(p.node('connectionSettings').open,true,'polling must not close manually expanded settings');
+  p.snapshot({...active,loginLocation:'local',remote:{running:false}});
+  assert.equal(p.node('remoteHostRow').hidden,false,'local login still needs its independent NAS host choice');
+});
+
+test('saved remote login can reconnect without generating a new QR or discarding the NAS account',()=>{
+  const p=mount({}, {embedded:true});
+  p.snapshot({phase:'signedOut',loginLocation:'remote',loginHost:'fixture-nas',remote:{running:false}});
+  assert.equal(p.node('applyLoginLocation').disabled,false);
+  assert.equal(p.node('applyLoginLocation').textContent,'连接');
+  p.node('applyLoginLocation').fire('click');
+  const request=p.sent.at(-1);
+  assert.equal(request.command,'setLoginLocation');assert.equal(request.location,'remote');assert.equal(request.host,'fixture-nas');
+  assert.equal(commands(p,'startLogin').length,0);
+  p.receive({type:'error',requestId:request.requestId,message:'连接失败'});
+  assert.equal(p.node('applyLoginLocation').disabled,false,'a failed unchanged remote connection can be retried');
+  p.node('applyLoginLocation').fire('click');const retry=p.sent.at(-1);
+  p.receive({type:'ack',requestIds:[retry.requestId]});
+  p.snapshot({...active,loginLocation:'remote',loginHost:'fixture-nas',remote:{running:true,host:'fixture-nas'}});
+  assert.equal(p.node('applyLoginLocation').disabled,true,'an already connected unchanged origin has no duplicate connect action');
+});
+
+test('embedded direct login has one connection entry while local login retains NAS forwarding controls',()=>{
+  const p=mount({}, {embedded:true});
+  p.snapshot({...active,loginLocation:'remote',loginHost:'fixture-nas',remote:{running:false,directLogin:true}});
+  assert.equal(p.node('applyLoginLocation').disabled,false);
+  assert.equal(p.node('startRemote').hidden,true);
+  p.snapshot({...active,loginLocation:'remote',loginHost:'fixture-nas',remote:{running:true,directLogin:true,command:'python3 fixture-cli.py'}});
+  assert.equal(p.node('stopRemote').hidden,false);assert.equal(p.node('remoteCommand').hidden,false);
+  p.snapshot({...active,loginLocation:'local',remote:{running:false}});
+  assert.equal(p.node('startRemote').hidden,false);
+});
+
+test('embedded bound UART association hides redundant apply but shows it for a changed path',()=>{
+  const p=mount({}, {embedded:true});
+  p.snapshot({...active,serialPath:'/logs/bound.log',serialChannelId:'',serialHost:''});
+  assert.equal(p.node('bindSerial').hidden,true);
+  assert.equal(p.node('unbindSerial').hidden,false);
+  p.node('serialPath').value='/logs/new.log';p.node('serialPath').fire('input');
+  assert.equal(p.node('bindSerial').hidden,false);
+  p.node('serialForm').fire('submit');
+  assert.equal(commands(p,'bindSerial').at(-1).path,'/logs/new.log');
+});
+
+test('embedded selected UART uses its catalog path and reserves manual path entry for manual binding',()=>{
+  const p=mount({}, {embedded:true});
+  p.snapshot({...active,serialChannels:[{id:'uart-a',name:'UART A',path:'/logs/a.log',host:'fixture-nas',connected:true}],serialChannelId:'uart-a',serialPath:'/logs/a.log',serialHost:'fixture-nas'});
+  assert.equal(p.node('serialPathRow').hidden,true);
+  p.node('serialChannel').value='';p.node('serialChannel').fire('change');
+  assert.equal(p.node('serialPathRow').hidden,false);
+});
+
+test('an offline bound UART with no log path still offers explicit unbind',()=>{
+  const p=mount({}, {embedded:true});
+  p.snapshot({...active,serialChannels:[{id:'offline-uart',name:'Offline UART',path:'',host:'fixture-nas',connected:false}],serialChannelId:'offline-uart',serialPath:'',serialHost:'fixture-nas'});
+  assert.equal(p.node('bindSerial').hidden,true);
+  assert.equal(p.node('unbindSerial').hidden,false);
+  p.node('unbindSerial').fire('click');
+  const command=commands(p,'bindSerial').at(-1);
+  assert.equal(command.path,'');assert.equal(command.channelId,'');assert.equal(command.host,'');
+});
 
 test('login location is an explicit applied choice and drafts survive status snapshots',()=>{
   const p=mount();

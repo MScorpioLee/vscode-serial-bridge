@@ -2,8 +2,9 @@
 
 const { randomBytes } = require('node:crypto');
 
-function html(webview, extensionUri) {
+function html(webview, extensionUri, options = {}) {
   const nonce = randomBytes(18).toString('base64');
+  const embedded = options.embedded === true;
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -61,6 +62,16 @@ code, output, .mono { font: 12px/1.5 var(--mono); font-variant-numeric: tabular-
 small, .muted { color: var(--muted); }
 small { display: block; font-size: 11px; }
 main { max-width: 1500px; margin-inline: auto; padding: 20px clamp(12px, 2.25vw, 32px) 24px; }
+body[data-embedded=true] main { padding:14px; }
+body[data-embedded=true] h1 { font-size:14px; line-height:1.4; }
+body[data-embedded=true] .topbar { margin-bottom:12px; }
+body[data-embedded=true] .login-origin { margin-bottom:12px; }
+.login-origin > summary { display:flex; align-items:center; justify-content:space-between; gap:12px; cursor:pointer; font-size:12px; font-weight:600; }
+.login-origin > summary::before { content:'›'; display:inline-block; transform:rotate(0); }
+.login-origin[open] > summary::before { transform:rotate(90deg); }
+.login-origin > summary > span:first-child { margin-right:auto; }
+.login-origin > summary > small { margin:0; font-weight:400; }
+.login-origin[open] > summary { margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--line); }
 .topbar, .brand, .top-actions, .section-head, .pane-head, .event-actions, .field-line {
   display: flex; align-items: center; gap: 9px;
 }
@@ -246,12 +257,12 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 </style>
 </head>
-<body>
+<body data-embedded="${embedded}">
 <main>
   <header class="topbar">
     <div class="brand">
-      <span class="mark" aria-hidden="true"></span>
-      <div><h1>涂鸦设备调试</h1><small>Smart Life · DP 与串口联调</small></div>
+      ${embedded ? '' : '<span class="mark" aria-hidden="true"></span>'}
+      <div><h1>${embedded ? '云端设备' : '涂鸦设备调试'}</h1>${embedded ? '' : '<small>Smart Life · DP 与串口联调</small>'}</div>
     </div>
     <div class="top-actions">
       <span id="authState" class="pill" data-tone="muted" role="status">正在初始化</span>
@@ -262,14 +273,14 @@ tbody tr:last-child td { border-bottom: 0; }
   <p id="problem" class="notice problem" role="alert" hidden></p>
   <p id="notice" class="notice toolbar-status" role="status" hidden></p>
 
-  <section class="card login-origin" aria-label="登录位置">
+  ${embedded ? '<details id="connectionSettings" class="card login-origin" open><summary><span>连接设置</span><small id="connectionSummary">Mac 本机</small></summary>' : '<section class="card login-origin" aria-label="登录位置">'}
     <div class="field-line">
       <label>登录位置<select id="loginLocation"><option value="local">Mac 本机</option><option value="remote">远端 SSH 主机</option></select></label>
       <label id="loginHostLabel">SSH 主机<input id="loginSshHost" type="text" value="nas-dev" maxlength="100" spellcheck="false" autocomplete="off"></label>
       <button type="button" id="applyLoginLocation" disabled>应用</button>
     </div>
     <small id="loginLocationStatus" role="status">选择登录与运行涂鸦接口的位置。</small>
-  </section>
+  ${embedded ? '</details>' : '</section>'}
 
   <section id="login" class="card login" aria-labelledby="loginTitle">
     <div class="login-copy">
@@ -337,7 +348,7 @@ tbody tr:last-child td { border-bottom: 0; }
         <div class="bind-top"><h3 id="serialTitle">串口日志绑定</h3><small id="serialStatus" role="status">未绑定</small></div>
         <div class="field-line">
           <label>串口通道<select id="serialChannel"><option value="">手动输入路径</option></select></label>
-          <label>日志路径<input id="serialPath" type="text" placeholder="/路径/serial.log" spellcheck="false" autocomplete="off" maxlength="2048"></label>
+          <label id="serialPathRow">日志路径<input id="serialPath" type="text" placeholder="/路径/serial.log" spellcheck="false" autocomplete="off" maxlength="2048"></label>
           <button type="submit" id="bindSerial">绑定</button>
           <button type="button" id="unbindSerial" hidden>解绑</button>
         </div>
@@ -345,7 +356,7 @@ tbody tr:last-child td { border-bottom: 0; }
       <section class="binding" aria-labelledby="remoteTitle">
         <div class="bind-top"><h3 id="remoteTitle">NAS 调试接口</h3><small id="remoteStatus" role="status">未启动</small></div>
         <div class="field-line">
-          <label>SSH 主机<select id="remoteHost"><option value="nas-dev">nas-dev</option></select></label>
+          <label id="remoteHostRow">SSH 主机<select id="remoteHost"><option value="nas-dev">nas-dev</option></select></label>
           <button type="button" id="startRemote" disabled>启动接口</button>
           <button type="button" id="stopRemote" hidden>停止接口</button>
         </div>
@@ -381,12 +392,12 @@ tbody tr:last-child td { border-bottom: 0; }
     </div>
   </section>
 </main>
-<script nonce="${nonce}">(${runPanel.toString()})(${JSON.stringify(nonce)});</script>
+<script nonce="${nonce}">(${runPanel.toString()})(${JSON.stringify(nonce)},${JSON.stringify(embedded)});</script>
 </body>
 </html>`;
 }
 
-function runPanel(viewId) {
+function runPanel(viewId, embedded) {
   'use strict';
 
   const vscode = acquireVsCodeApi();
@@ -413,6 +424,7 @@ function runPanel(viewId) {
   let loginLocationRequest;
   let loginDraftDirty = false;
   let serialRequest;
+  let settingsSession;
   let remoteRequest;
   let mqttRequest;
   let renderedMqttPhase;
@@ -532,11 +544,21 @@ function runPanel(viewId) {
     $('loginLocation').disabled = blocked;
     $('loginSshHost').disabled = blocked;
     $('loginHostLabel').hidden = !remote;
-    $('applyLoginLocation').disabled = blocked || !loginChoiceChanged();
-    $('applyLoginLocation').textContent = loginLocationRequest || state.loginConnecting ? '正在连接…' : remote ? '应用并连接' : '应用';
+    const changed = loginChoiceChanged();
+    const reconnect = remote && state.loginLocation === 'remote' && !state.remote?.running && !state.remote?.connecting;
+    $('applyLoginLocation').disabled = blocked || (!changed && !reconnect);
+    $('applyLoginLocation').textContent = loginLocationRequest || state.loginConnecting ? '正在连接…' :
+      remote ? (changed ? '应用并连接' : '连接') : '应用';
     $('loginLocationStatus').textContent = state.loginConnecting ? '正在连接远端登录服务…' :
       state.loginLocation === 'remote' ? '账号登录与涂鸦接口运行在 ' + (state.loginHost || 'nas-dev') + '，Mac 仅显示二维码和操作界面。' :
       '账号登录与涂鸦接口运行在 Mac 本机。';
+    if (embedded) {
+      const inSession = signedIn();
+      if (settingsSession !== inSession) $('connectionSettings').open = !inSession || loginDraftDirty || Boolean(loginLocationRequest);
+      settingsSession = inSession;
+      $('connectionSummary').textContent = state.loginConnecting ? '正在连接…' :
+        state.loginLocation === 'remote' ? '远端 · ' + (state.loginHost || 'nas-dev') : 'Mac 本机';
+    }
   }
 
   function renderAuth() {
@@ -909,16 +931,22 @@ function runPanel(viewId) {
     if (!serialDraftDirty && channelDraft === undefined) $('serialPath').value = state.serialPath || '';
     $('serialPath').disabled = Boolean(serialRequest);
     $('serialChannel').disabled = Boolean(serialRequest);
+    $('serialPathRow').hidden = embedded && Boolean(selectedChannel());
     $('bindSerial').disabled = Boolean(serialRequest || (!$('serialPath').value.trim() && !selectedChannel()));
-    $('unbindSerial').hidden = !state.serialPath;
+    const selectedId = id(selectedChannel()?.id);
+    const unchangedBinding = Boolean(state.serialPath || state.serialChannelId) &&
+      selectedId === id(state.serialChannelId) && $('serialPath').value.trim() === (state.serialPath || '');
+    $('bindSerial').hidden = embedded && unchangedBinding && !serialRequest;
+    $('unbindSerial').hidden = !(state.serialPath || state.serialChannelId);
     $('unbindSerial').disabled = Boolean(serialRequest);
     $('serialStatus').textContent = serialRequest ? (serialRequest.path ? '正在绑定…' : '正在更新绑定…') :
       state.serialStatus || (state.serialPath ? '已绑定' + (state.serialHost ? ' · ' + state.serialHost : '') : '未绑定');
 
     const remote = state.remote || {};
     const running = remote.running === true;
+    $('remoteHostRow').hidden = embedded && (state.loginLocation === 'remote' || remote.directLogin === true);
     $('remoteHost').disabled = running || Boolean(remoteRequest);
-    $('startRemote').hidden = running;
+    $('startRemote').hidden = running || embedded && (state.loginLocation === 'remote' || remote.directLogin === true);
     $('startRemote').disabled = !signedIn() || busy() || Boolean(remoteRequest);
     $('stopRemote').hidden = !running;
     $('stopRemote').disabled = Boolean(remoteRequest);

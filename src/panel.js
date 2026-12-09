@@ -24,8 +24,9 @@ function monitorPane(index) {
   </section>`;
 }
 
-function html(webview, extensionUri, monitorPrefs = {}) {
+function html(webview, extensionUri, monitorPrefs = {}, options = {}) {
   const nonce = randomBytes(18).toString('base64');
+  const embedded = options.embedded === true;
   const preferences = JSON.stringify(monitorPrefs || {}).replace(/</g,'\\u003c');
   return String.raw`<!DOCTYPE html>
 <html lang="zh-CN">
@@ -56,6 +57,11 @@ label { display:block; font-size:12px; color:var(--vscode-descriptionForeground)
 label input,label select { margin-top:5px; }
 svg { width:16px; height:16px; flex-shrink:0; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
 main { max-width:1100px; margin:0 auto; }
+body[data-embedded=true] { padding:14px; }
+body[data-embedded=true] .top { margin-bottom:12px; }
+body[data-embedded=true] h1 { font-size:14px; letter-spacing:0; }
+body[data-embedded=true] .channel-bar { padding:10px 12px; gap:7px; margin-bottom:12px; }
+body[data-embedded=true] .card { padding:13px; }
 .top { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:22px; }
 .brand { display:flex; align-items:center; gap:12px; }
 .brand-icon { width:38px; height:38px; display:grid; place-items:center; border-radius:10px; color:var(--vscode-textLink-foreground); background:var(--vscode-textBlockQuote-background, var(--vscode-editorWidget-background)); border:1px solid var(--vscode-widget-border, transparent); }
@@ -154,22 +160,22 @@ kbd { font:10px var(--vscode-font-family,system-ui); border:1px solid var(--vsco
 @media(max-width:560px) { body { padding:14px; } .top { align-items:flex-start; margin-bottom:16px; } h1 { font-size:18px; } .sub { font-size:11px; } .brand-icon { display:none; } .badge { font-size:11px; padding:4px 8px; } .route { grid-template-columns:1fr; gap:10px; } .route-arrow { display:none; } .pair { grid-template-columns:1fr 1fr; } .advanced-grid { grid-template-columns:1fr 1fr; } .connect-row { flex-wrap:wrap; } .connect-row .actions { width:100%; } .connect-row button { flex:1; } .send-head { align-items:flex-start; flex-wrap:wrap; } .send-options { margin-left:auto; } .send-bottom .hint { font-size:10px; } .log-footer .actions { flex-wrap:wrap; } .raw { grid-template-columns:70px minmax(0,1fr); } pre { min-height:200px; } }
 </style>
 </head>
-<body>
+<body data-embedded="${embedded}">
 <main>
   <header class="top">
-    <div class="brand"><div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4"/><path d="m9 11 2 2 4-3"/></svg></div><div><h1>设备通道</h1><p class="sub">本机直连 · SSH 映射</p></div></div>
-    <div class="top-actions"><button type="button" id="toggleMonitor" aria-expanded="false" aria-controls="monitor">多通道监视器</button><div class="badge" id="badge" data-phase="idle"><span class="dot" aria-hidden="true"></span><span id="phase">未连接</span></div></div>
+    <div class="brand">${embedded ? '' : '<div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4"/><path d="m9 11 2 2 4-3"/></svg></div>'}<div><h1>设备通道</h1>${embedded ? '' : '<p class="sub">本机直连 · SSH 映射</p>'}</div></div>
+    <div class="top-actions"><button type="button" id="toggleMonitor" aria-expanded="false" aria-controls="monitor">多通道监视器</button><div class="badge" id="badge" data-phase="idle"${embedded ? ' hidden' : ''}><span class="dot" aria-hidden="true"></span><span id="phase">未连接</span></div></div>
   </header>
 
-  <nav class="panel channel-bar" aria-label="映射通道管理"><label><span id="mappingLabel">当前通道</span><select id="mapping" aria-label="选择映射通道"><option value="">正在读取通道…</option></select></label><span class="channel-count" id="activeCount">0 个通道运行中</span><button type="button" id="add">新增通道</button><button type="button" id="remove" disabled>删除</button></nav>
+  <nav class="panel channel-bar" aria-label="映射通道管理"><label><span id="mappingLabel">当前通道</span><select id="mapping" aria-label="选择映射通道"><option value="">正在读取通道…</option></select></label><span class="channel-count" id="activeCount">0 个通道运行中</span>${embedded ? '<button type="button" id="refreshAll">扫描设备</button>' : ''}<button type="button" id="add">新增通道</button><button type="button" id="remove" disabled>删除</button></nav>
 
   <form id="configuration">
     <fieldset id="configFields">
-      <div class="mode-row"><label>通道类型<select id="kind"><option value="serial">串口</option><option value="probe">CMSIS-DAP 探针</option><option value="jlink">J-Link 探针</option><option value="flash">本机通用 Cortex-M</option></select></label><label>连接方式<select id="target"><option value="local">本机直连</option><option value="ssh" selected>SSH 映射</option></select></label><button type="button" id="refreshAll">刷新设备</button></div>
+      <div class="mode-row"><label>通道类型<select id="kind"><option value="serial">串口</option><option value="probe">CMSIS-DAP 探针</option><option value="jlink">J-Link 探针</option><option value="flash">本机通用 Cortex-M</option></select></label><label>连接方式<select id="target"><option value="local">本机直连</option><option value="ssh" selected>SSH 映射</option></select></label>${embedded ? '' : '<button type="button" id="refreshAll">刷新设备</button>'}</div>
       <div class="route">
         <section class="panel card" aria-labelledby="localTitle">
           <div class="card-head"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg><h2 id="localTitle">本机串口</h2><span class="kicker">LOCAL</span></div>
-          <fieldset id="serialLocal"><div class="device-line"><label>USB 串口设备<select id="device" required aria-label="本机 USB 串口设备"><option value="">正在查找设备…</option></select></label><button type="button" id="refresh" class="icon-button" title="刷新串口设备" aria-label="刷新串口设备"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17"/></svg></button></div>
+          <fieldset id="serialLocal"><div class="device-line"><label>USB 串口设备<select id="device" required aria-label="本机 USB 串口设备"><option value="">正在查找设备…</option></select></label>${embedded ? '' : '<button type="button" id="refresh" class="icon-button" title="刷新串口设备" aria-label="刷新串口设备"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17"/></svg></button>'}</div>
           <div class="pair"><label>默认波特率<input id="baud" type="number" min="50" max="4000000" step="1" value="115200" list="baudRates" required inputmode="numeric"></label><label>当前参数<input id="serialSummary" value="8N1 · 无流控" readonly tabindex="-1" aria-label="当前串口参数摘要"></label></div>
           <div class="pair"><label>当前波特率<input id="currentBaud" value="未连接" readonly tabindex="-1" aria-label="当前已确认的波特率"></label><label class="check" id="allowRemoteBaudRow"><input id="allowRemoteBaud" type="checkbox">允许远端临时切换</label></div><p id="baudControlNote" class="hint">默认速率在重新连接时恢复；远端临时切速仅支持无流控。</p>
           <datalist id="baudRates"><option value="9600"><option value="19200"><option value="38400"><option value="57600"><option value="115200"><option value="230400"><option value="460800"><option value="921600"></datalist>
@@ -396,8 +402,10 @@ ${createLogBuffer.toString()}
     $('emptyHint').textContent = flash ? '复制调用命令后追加 --chip-config <路径>；GDB 与 GDB Server 在 Mac 本机运行' : probe ? (direct ? '启动后用本机 pyOCD 客户端连接端点' : '这里只建立传输通道；芯片烧录和调试由远端工具操作') : '启动通道后，接收数据与发送记录会显示在这里';
     const available = c && (probe ? probeDevices(c.form.kind,c.form.probeDriver).some(p => p.uid === c.form.probeUID) : devices.some(d => d.device === c.form.device));
     $('start').disabled = locked || !available || (!direct && !c.form.host);
+    $('start').hidden = ${embedded} && Boolean(c && locked);
     $('start').textContent = c && (c.snapshot.phase === 'starting' || c.pending) ? '正在连接…' : (flash ? '启动本机通用 Cortex-M服务' : probe ? '建立探针通道' : direct ? '打开本机串口' : '绑定并启动');
     $('stop').disabled = !c || !locked || c.stopRequested;
+    $('stop').hidden = ${embedded} && (!c || !locked);
     $('stop').textContent = c && (c.stopRequested || c.snapshot.phase === 'stopping') ? '正在停止…' : direct ? '停止通道' : '停止映射';
     $('remove').disabled = !c || locked || mappings.length <= 1;
     $('sendTarget').textContent = c ? serialLabel({config:c.form},mappings.findIndex(item => item.id === c.id)) + (c.form.device ? ' · ' + c.form.device : '') : '尚未选择发送通道';
@@ -722,7 +730,7 @@ ${createLogBuffer.toString()}
     message(isProbe(c.form.kind) ? '正在建立探针通道…' : c.form.target === 'local' ? '正在打开本机串口…' : '正在建立当前串口映射…',false);
     post('start',{config:Object.assign({},c.form)});
   });
-  ['refresh','refreshAll'].forEach(id => $(id).addEventListener('click',() => { message('正在刷新串口设备、CMSIS-DAP 与 J-Link 探针…',false); post('refresh'); }));
+  ['refresh','refreshAll'].forEach(id => $(id)?.addEventListener('click',() => { message('正在刷新串口设备、CMSIS-DAP 与 J-Link 探针…',false); post('refresh'); }));
   $('stop').addEventListener('click',() => { const c = current(); if(!c || c.stopRequested) return; c.stopRequested = true; controls(); post('stop'); message('正在停止当前通道…',false); });
   $('openLog').addEventListener('click',() => post('openLog'));
   $('copyPort').addEventListener('click',() => { if (!$('copyPort').disabled) post('copyPort'); });

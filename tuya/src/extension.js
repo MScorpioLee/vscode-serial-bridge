@@ -101,7 +101,7 @@ function activate(context,options={}){
    await c.handle(message);
   }catch(error){if(intent!==undefined&&intent!==remoteIntent)return;c.fail(error,message.requestId);output.appendLine(error.message);}
  }
- function attach(webview){webview.options={enableScripts:true,localResourceRoots:[context.extensionUri]};webview.html=html(webview,context.extensionUri);views.add(webview);bus.add(webview);const listener=webview.onDidReceiveMessage(message=>handle(message,webview));return {dispose(){views.delete(webview);bus.remove(webview);listener.dispose();}};}
+ function attach(webview){webview.options={enableScripts:true,localResourceRoots:[context.extensionUri]};webview.html=html(webview,context.extensionUri,{embedded:!!options.embedded});views.add(webview);bus.add(webview);const listener=webview.onDidReceiveMessage(message=>handle(message,webview));return {dispose(){views.delete(webview);bus.remove(webview);listener.dispose();}};}
  context.subscriptions.push(output);
  if(!options.embedded){
   context.subscriptions.push(vscode.window.registerWebviewViewProvider('tuyaDebug.devices',{resolveWebviewView(view){const disposable=attach(view.webview);view.onDidDispose(()=>disposable.dispose());}},{webviewOptions:{retainContextWhenHidden:true}}));

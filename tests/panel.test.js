@@ -3,8 +3,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),vm=require(
 const {html}=require('../src/panel');
 
 // VS Code owns the outer webview; execute its actual inline script against DOM event boundaries.
-function panel(initialState={},monitorPrefs={}){
- const source=html({},{},monitorPrefs),nodes=new Map(),sent=[],paints=[];let receive,state;
+function panel(initialState={},monitorPrefs={},options={}){
+ const source=html({},{},monitorPrefs,options),nodes=new Map(),sent=[],paints=[];let receive,state;
  for(const match of source.matchAll(/\bid="([^"]+)"/g)){
   const handlers=new Map();
   nodes.set(match[1],{
@@ -32,6 +32,30 @@ function panel(initialState={},monitorPrefs={}){
  return {nodes,sent,snapshot,receive:message=>receive({data:message}),paint:()=>{while(paints.length)paints.shift()();},
   log:(id='log')=>textNode(id).data,paintCount:(id='log')=>textNode(id).paints,state:()=>state};
 }
+test('embedded toolbar has one device scan action and retains native start and monitor controls',()=>{
+ const markup=html({}, {}, {}, {embedded:true});
+ assert.equal((markup.match(/id="refreshAll"/g)||[]).length,1);
+ assert.equal((markup.match(/id="refresh"/g)||[]).length,0,'no duplicate USB refresh button in the embedded device card');
+ assert.match(markup,/扫描设备/);
+ assert.doesNotMatch(markup,/<div class="brand-icon"/);
+ const p=panel({}, {}, {embedded:true});p.snapshot('fixture','idle');
+ p.nodes.get('refreshAll').fire('click');
+ assert.equal(p.sent.filter(message=>message.command==='refresh').length,1);
+ p.nodes.get('configuration').fire('submit',{preventDefault(){}});
+ assert.equal(p.sent.filter(message=>message.command==='start').length,1);
+ p.nodes.get('toggleMonitor').fire('click');
+ assert.equal(p.nodes.get('monitor').hidden,false);
+});
+test('embedded connection row exposes one relevant start or stop action',()=>{
+ const p=panel({}, {}, {embedded:true});p.snapshot('fixture','idle');
+ assert.equal(p.nodes.get('start').hidden,false);assert.equal(p.nodes.get('stop').hidden,true);
+ p.nodes.get('configuration').fire('submit',{preventDefault(){}});
+ assert.equal(p.nodes.get('start').hidden,true);assert.equal(p.nodes.get('stop').hidden,false);
+ p.snapshot('fixture','connected');
+ assert.equal(p.nodes.get('start').hidden,true);assert.equal(p.nodes.get('stop').hidden,false);
+ p.snapshot('fixture','idle');
+ assert.equal(p.nodes.get('start').hidden,false);assert.equal(p.nodes.get('stop').hidden,true);
+});
 test('high frequency preview paints once per animation frame and ignores an old binding',()=>{
  const p=panel();p.snapshot();const before=p.paintCount();
  for(let i=0;i<100;i++)p.receive({type:'dataBatch',frames:[{id:'a',session:'current',type:'rx',data:Buffer.from('log').toString('base64')}],dropped:[]});

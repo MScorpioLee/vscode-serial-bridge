@@ -181,7 +181,7 @@ function activate(context,options={}){
   webview.options={enableScripts:true,localResourceRoots:[context.extensionUri]};
   views.add(webview);
   const sub=webview.onDidReceiveMessage(m=>m?.command==='saveMonitor'?saveMonitor(m.preferences):handle(m,webview));
-  webview.html=html(webview,context.extensionUri,readPreferences());
+  webview.html=html(webview,context.extensionUri,readPreferences(),{embedded:!!options.embedded});
   return {dispose(){views.delete(webview);sub.dispose();}};
  }
  context.subscriptions.push(output,status);
