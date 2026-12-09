@@ -1,12 +1,21 @@
 # Serial Bridge
 
+
+## 1.0.0 统一工作台
+
+现在一个 VSIX 包含涂鸦二维码登录、家庭/设备/DP 调试、完整 UART/CMSIS-DAP/J-Link 管理和可调整的多通道日志。工作台支持并排或标签切换，继续沿用 `leslie.serial-bridge` 身份和原工作区绑定。
+
+涂鸦登录可选 Mac 或直接 SSH 主机：远端模式的云请求与会话存储都在 NAS，Mac 只显示二维码/界面；NAS Codex 调用本机受限 CLI，无反向端口映射。需要 Node.js 18+（支持已有 VS Code Server/NVM runtime）和 Python 3。MQTT 未启用，DP 为约 3 秒云快照，无 HA 依赖。
+
+完整说明：[使用说明](docs/使用说明.md)。旧独立涂鸦插件可在当前任务结束后禁用；原串口工作区绑定和日志路径保留。新工作区不自动导入其他工作区通道。
+
 在 Mac 的 VS Code 中直接使用本机串口与探针，或把它们映射给 Linux SSH 主机。
 
-研发版本 **0.9.0** · [English](README.en.md) · [源代码](https://github.com/MScorpioLee/vscode-serial-bridge)
+研发版本 **1.0.0** · [English](README.en.md) · [源代码](https://github.com/MScorpioLee/vscode-serial-bridge)
 
 0.2.2 修复频繁收发时停止映射可能卡住的问题：拥塞时仍处理停止指令，停止时取消尚未发送的数据，并正确回收已退出的辅助进程。日志预览合并刷新并限制积压，避免大量日志影响按钮响应。
 
-## 0.9.0 新增
+## 1.0.0 新增
 
 - 连接方式可选「本机直连」或「SSH 映射」；本机模式不建立 SSH。
 - 串口多通道监视器支持单窗、左右双窗、上下双窗和四宫格，拖动分隔线并保存布局。
@@ -47,7 +56,7 @@ python3 -m venv ~/.local/share/serialbridge/venv
 在 VS Code 扩展面板菜单中选择 **Install from VSIX…**，或运行：
 
 ```sh
-code --install-extension ./serial-bridge-0.9.0.vsix
+code --install-extension ./serial-bridge-1.0.0.vsix
 ```
 
 此说明使用 VSIX 安装流程，不代表扩展已经上架 Marketplace。

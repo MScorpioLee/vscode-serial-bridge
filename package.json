@@ -1,8 +1,8 @@
 {
   "name": "serial-bridge",
-  "displayName": "串口与探针映射 · Mac ↔ SSH",
-  "description": "串口与探针本机直连或 SSH 映射，支持多通道日志监视及按芯片配置的 Mac 本机烧录与 GDB 调试。",
-  "version": "0.9.0",
+  "displayName": "涂鸦硬件联调 · 串口与探针",
+  "description": "涂鸦扫码与 DP 联调、本机或远端登录、UART/CMSIS-DAP/J-Link 本机直连或 SSH 映射，以及可调整的多通道日志工作台。",
+  "version": "1.0.0",
   "publisher": "leslie",
   "license": "MIT",
   "engines": {
@@ -14,10 +14,12 @@
   "extensionKind": [
     "ui"
   ],
-  "main": "./src/extension.js",
+  "main": "./src/suite.js",
   "activationEvents": [
     "onCommand:serialBridge.open",
-    "onView:serialBridge.mapping"
+    "onView:serialBridge.mapping",
+    "onCommand:serialBridge.workbench",
+    "onCommand:serialBridge.openTuya"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -34,13 +36,22 @@
       {
         "command": "serialBridge.stop",
         "title": "串口映射：停止全部通道"
+      },
+      {
+        "command": "serialBridge.workbench",
+        "title": "涂鸦硬件联调：打开工作台",
+        "icon": "$(debug)"
+      },
+      {
+        "command": "serialBridge.openTuya",
+        "title": "涂鸦硬件联调：家庭与设备"
       }
     ],
     "viewsContainers": {
       "activitybar": [
         {
           "id": "serialBridge",
-          "title": "串口映射",
+          "title": "涂鸦硬件联调",
           "icon": "media/icon.svg"
         }
       ]
@@ -50,12 +61,12 @@
         {
           "type": "webview",
           "id": "serialBridge.mapping",
-          "name": "本机 ↔ SSH 串口"
+          "name": "设备 · 串口 · 探针"
         }
       ]
     },
     "configuration": {
-      "title": "串口映射",
+      "title": "涂鸦硬件联调",
       "properties": {
         "serialBridge.pythonPath": {
           "type": "string",
@@ -68,16 +79,48 @@
           "default": "~/.local/share/serialbridge",
           "scope": "machine",
           "description": "远端运行文件与日志的专用目录，支持绝对路径或 ~/。新通道使用此目录；已有通道保留原目录，显式修改此设置后在下次手动启动时应用。"
+        },
+        "tuyaDebug.region": {
+          "type": "string",
+          "enum": [
+            "cn",
+            "us",
+            "eu",
+            "in"
+          ],
+          "default": "cn",
+          "scope": "machine",
+          "description": "App 账号所在服务区域；更改后重新加载该插件窗口。"
+        },
+        "tuyaDebug.sshHost": {
+          "type": "string",
+          "default": "nas-dev",
+          "scope": "machine",
+          "description": "远端 Codex 所在的 SSH 配置主机名。仅点击连接远端时建立连接。"
+        },
+        "tuyaDebug.remotePort": {
+          "type": "number",
+          "default": 19077,
+          "minimum": 1024,
+          "maximum": 65535,
+          "scope": "machine",
+          "description": "NAS 回环转发端口。"
         }
       }
     }
   },
   "scripts": {
-    "test": "node --test tests/*.test.js",
-    "package": "npx --yes @vscode/vsce package --no-dependencies"
+    "test": "node --test tests/*.test.js tuya/tests/*.test.js",
+    "package": "npx --yes @vscode/vsce package"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/MScorpioLee/vscode-serial-bridge.git"
+  },
+  "dependencies": {
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "mqtt": "5.17.0"
   }
 }

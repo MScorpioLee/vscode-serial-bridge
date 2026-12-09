@@ -1,12 +1,21 @@
 # Serial Bridge
 
+
+## 1.0.0 unified workbench
+
+One VSIX now includes Smart Life QR authorization, homes/devices/DP debugging, full UART/CMSIS-DAP/J-Link management and adjustable multi-channel logs. Split/tab pages share one physical manager. The extension keeps the `leslie.serial-bridge` identity and existing workspace bindings.
+
+Choose Mac-local or direct SSH-host Tuya login. Direct mode executes cloud requests and privately stores the account on NAS; the Mac displays QR/UI only. NAS Codex uses a local scoped CLI without reverse port forwarding. Requires Node.js18+ (existing VS Code Server/NVM supported) and Python3. No Home Assistant or live MQTT integration; DP status is a labelled three-second cloud snapshot.
+
+[Chinese guide](docs/使用说明.md). Existing workspace settings and log paths are retained. Reload active windows only after ongoing device tasks finish.
+
 Connect local serial devices and CMSIS-DAP probes on a Mac to a Linux SSH host from VS Code.
 
-Development version **0.9.0** · [中文](README.md) · [Source](https://github.com/MScorpioLee/vscode-serial-bridge)
+Development version **1.0.0** · [中文](README.md) · [Source](https://github.com/MScorpioLee/vscode-serial-bridge)
 
 0.2.2 fixes stopping a channel under heavy traffic: stop commands remain readable during backpressure, unsent writes are cancelled, and exited helper processes are reaped without waiting for inherited output pipes. Bounded, batched log previews keep the controls responsive.
 
-## New in 0.9.0
+## New in 1.0.0
 
 - Choose local-only access or SSH mapping. Local mode does not start SSH.
 - Monitor up to four panes with independent channel bindings, filters, scrolling and saved split ratios.
@@ -42,7 +51,7 @@ Use a VSIX from [GitHub Releases](https://github.com/MScorpioLee/vscode-serial-b
 In the VS Code Extensions menu, choose **Install from VSIX…**, or run:
 
 ```sh
-code --install-extension ./serial-bridge-0.9.0.vsix
+code --install-extension ./serial-bridge-1.0.0.vsix
 ```
 
 These instructions do not imply Marketplace availability.

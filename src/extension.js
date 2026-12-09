@@ -38,7 +38,7 @@ function directoryOverride(){
  return undefined;
 }
 let activeManager;
-function activate(context){
+function activate(context,options={}){
  const output=vscode.window.createOutputChannel('串口映射');
  const saved=context.workspaceState.get('mappings');
  const legacy=context.workspaceState.get('config');
@@ -184,8 +184,9 @@ function activate(context){
   webview.html=html(webview,context.extensionUri,readPreferences());
   return {dispose(){views.delete(webview);sub.dispose();}};
  }
- context.subscriptions.push(output,status,vscode.window.registerWebviewViewProvider('serialBridge.mapping',{resolveWebviewView(view){const d=attach(view.webview,'sidebar');view.onDidDispose(()=>d.dispose());}},{webviewOptions:{retainContextWhenHidden:true}}));
- context.subscriptions.push(vscode.commands.registerCommand('serialBridge.open',()=>{if(panel){panel.reveal();return;}panel=vscode.window.createWebviewPanel('serialBridge.panel','串口映射 · 本机 ↔ SSH',vscode.ViewColumn.One,{enableScripts:true,retainContextWhenHidden:true});const d=attach(panel.webview,'editor');panel.onDidDispose(()=>{d.dispose();panel=undefined;});}));
+ context.subscriptions.push(output,status);
+ if(!options.embedded)context.subscriptions.push(vscode.window.registerWebviewViewProvider('serialBridge.mapping',{resolveWebviewView(view){const d=attach(view.webview,'sidebar');view.onDidDispose(()=>d.dispose());}},{webviewOptions:{retainContextWhenHidden:true}}));
+ context.subscriptions.push(vscode.commands.registerCommand('serialBridge.open',()=>{if(options.open)return options.open();if(panel){panel.reveal();return;}panel=vscode.window.createWebviewPanel('serialBridge.panel','串口映射 · 本机 ↔ SSH',vscode.ViewColumn.One,{enableScripts:true,retainContextWhenHidden:true});const d=attach(panel.webview,'editor');panel.onDidDispose(()=>{d.dispose();panel=undefined;});}));
  context.subscriptions.push(vscode.commands.registerCommand('serialBridge.stop',()=>manager.stopAll()));
  let monitoring=false;
  const presenceTimer=setInterval(async()=>{
@@ -196,7 +197,7 @@ function activate(context){
   }));}finally{monitoring=false;}
  },3000);presenceTimer.unref?.();
  context.subscriptions.push({dispose(){clearInterval(presenceTimer);display.dispose();for(const queue of previewSubscribers)queue.dispose();previewSubscribers.clear();void manager.stopAll();}});
- persist();update();return {snapshot,subscribeData,stop:()=>manager.stopAll()};
+ persist();update();return {snapshot,subscribeData,attachWebview:attach,stop:()=>manager.stopAll()};
 }
 async function deactivate(){await activeManager?.stopAll();}
 module.exports={activate,deactivate};

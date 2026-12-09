@@ -1,5 +1,4 @@
 .git/**
-node_modules/**
 tests/**
 docs/**
 *.vsix
@@ -9,3 +8,8 @@ docs/**
 .gitignore
 outputs/**
 **/*.code-workspace
+tuya/tests/**
+tuya/src/tuya_mqtt.js
+scripts/**
+node_modules/**/test/**
+node_modules/**/tests/**

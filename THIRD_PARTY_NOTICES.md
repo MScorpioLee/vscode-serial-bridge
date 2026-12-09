@@ -20,3 +20,5 @@ copies; original bytes and ownership/mode metadata are retained before patching.
 Local debugging uses an independently installed Arm GNU Toolchain GDB (GPLv3+).
 The toolchain and its dependencies are not bundled in the extension or public source export.
 Official downloads, license and source information: https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads .
+
+The unified workbench bundles qrcode 1.5.4 (MIT) and its production dependencies with their upstream licenses. Experimental MQTT tests use mqtt (MIT) as a development dependency only; the MQTT module and dependency are excluded from the production VSIX. Tuya runtime code in tuya/ is part of this MIT-licensed project; no official IDE signing keys, login caches or user sessions are bundled.
