@@ -22,7 +22,7 @@ class RemoteFlashPresenceTests(unittest.TestCase):
   self.child.stdin.write((json.dumps({'type':'setup','token':token or self.server.token})+'\n').encode());self.child.stdin.flush()
  def event(self):
   self.assertTrue(select.select([self.child.stdout],[],[],4)[0]);raw=self.child.stdout.readline()
-  
+
   if not raw:self.fail(self.child.stderr.read().decode())
   return json.loads(raw)
  def status(self):return json.loads(next(self.runtime.glob('*.status.json')).read_text())
