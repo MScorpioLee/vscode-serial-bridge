@@ -1,7 +1,7 @@
 'use strict';
 const {EventEmitter} = require('node:events');
 const {randomUUID} = require('node:crypto');
-const {validateConfig} = require('./bridge');
+const {validateConfig, validateProbeRouting} = require('./bridge');
 const ACTIVE = new Set(['starting', 'connected', 'stopping']);
 
 function copyConfig(config = {}) {
@@ -11,17 +11,21 @@ function copyConfig(config = {}) {
 function validateMapping(config) {
  const c = copyConfig(config), kind = c.kind || 'serial';
  if (kind === 'serial') return {...validateConfig(c), kind};
- if (kind !== 'probe') throw Error('映射类型无效');
- if (typeof c.probeUID !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/.test(c.probeUID)) throw Error('请选择有效的 CMSIS-DAP 探针');
- if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/.test(c.host || '')) throw Error('SSH 主机名称无效');
- const port = Number(c.remotePort);
- if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('探针远端端口应为 1024–65535');
- return {...c, kind, remotePort:port};
+ if (!['probe','jlink','flash'].includes(kind)) throw Error('映射类型无效');
+ const driver = kind === 'flash' ? (c.probeDriver ?? 'cmsisdap') : (kind === 'jlink' ? 'jlink' : 'cmsisdap');
+ if (!['cmsisdap','jlink'].includes(driver)) throw Error('探针驱动无效');
+ const validUID = driver === 'jlink' ? /^[1-9][0-9]{0,19}$/ : /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/;
+ if (typeof c.probeUID !== 'string' || !validUID.test(c.probeUID)) throw Error('请选择有效的 '+(driver==='jlink'?'J-Link 序列号':'CMSIS-DAP 探针'));
+ const routing = validateProbeRouting(c,kind==='flash'?5566:kind==='jlink'?19020:5555);
+ return {...c, ...routing, kind, ...(kind==='flash'?{probeDriver:driver}:{})};
 }
 function resourceKeys(config) {
- return config.kind === 'probe'
-  ? ['probe:'+config.probeUID, 'probe-endpoint:'+JSON.stringify([config.host, config.remotePort])]
-  : ['serial:'+config.device, 'serial-endpoint:'+JSON.stringify([config.host, config.name])];
+ const probe=['probe','jlink','flash'].includes(config.kind);
+ const physicalKind=config.kind==='flash'?(config.probeDriver==='jlink'?'jlink':'probe'):config.kind;
+ const physicalID=probe?(physicalKind==='probe'?config.probeUID.toLowerCase():config.probeUID):config.device.replace(/^\/dev\/tty\./,'/dev/cu.');
+ const keys=[physicalKind+':'+physicalID];
+ if(config.target==='ssh')keys.push(probe?'probe-endpoint:'+JSON.stringify([config.host,config.remotePort]):'serial-endpoint:'+JSON.stringify([config.host,config.name]));
+ return keys;
 }
 
 class MappingManager extends EventEmitter {
@@ -212,7 +216,7 @@ class MappingManager extends EventEmitter {
  }
  send(id, text, hex, newline) {
   const entry = this.get(id);
-  if (entry.config.kind === 'probe') throw Error('探针通道不支持串口发送');
+  if (['probe','jlink','flash'].includes(entry.config.kind)) throw Error('探针通道不支持串口发送');
   if (entry.intent || entry.removing || entry.bridge.snapshot().phase !== 'connected') throw Error('请先启动映射');
   if (typeof entry.bridge.send !== 'function') throw Error('当前通道不支持发送');
   return entry.bridge.send(text, hex, newline);

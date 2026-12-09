@@ -7,6 +7,7 @@ const tick = () => new Promise(setImmediate);
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
 const serial=(patch={})=>({kind:'serial',device:'/dev/cu.a',host:'ssh-target',name:'ttyA',baud:460800,dataBits:8,stopBits:1,parity:'none',flowControl:'none',...patch});
 const probe=(patch={})=>({kind:'probe',probeUID:'DAP_001',host:'ssh-target',remotePort:5555,...patch});
+const jlink=(patch={})=>({kind:'jlink',probeUID:'123456789',host:'ssh-target',remotePort:19020,...patch});
 class FakeBridge extends EventEmitter {
  constructor(plan={}){super();this.plan=plan;this.phase='idle';this.rxBytes=0;this.txBytes=0;this.startCalls=0;this.stopCalls=0;this.sent=[];}
  snapshot(){return {phase:this.phase,message:this.message||'',rxBytes:this.rxBytes,txBytes:this.txBytes,config:undefined};}
@@ -34,6 +35,12 @@ test('virtual serial names conflict only on the same host',async()=>{
 });
 test('probe UID and remote loopback port reservations are independent of serial channels',async()=>{
  const {manager:m}=harness();const a=m.add(probe()),sameProbe=m.add(probe({host:'other-host'})),samePort=m.add(probe({probeUID:'DAP_002'})),uart=m.add(serial());await m.start(a);await assert.rejects(m.start(sameProbe),/占用|使用|重复/);await assert.rejects(m.start(samePort),/占用|使用|重复/);await m.start(uart);assert.throws(()=>m.send(a,'no target writes'),/探针|probe|串口/);await m.stopAll();
+});
+test('J-Link reserves its serial across hosts and shares remote endpoint ownership with CMSIS-DAP',async()=>{
+ const {manager:m}=harness();const a=m.add(jlink()),same=m.add(jlink({host:'other-host'})),dap=m.add(probe({remotePort:19020})),other=m.add(jlink({probeUID:'987654321',remotePort:19021})),uart=m.add(serial());await m.start(a);await assert.rejects(m.start(same),/占用|使用|重复/);await assert.rejects(m.start(dap),/占用|使用|重复/);await m.start(other);await m.start(uart);assert.throws(()=>m.send(a,'unsafe command'),/探针|串口/);await m.stopAll();
+});
+test('J-Link serial validation rejects nonnumeric or empty serials without spawning a worker',async()=>{
+ const {manager:m}=harness();const id=m.add({kind:'jlink'});for(const probeUID of ['', 'DAP_001','123\n456','-123','012345','0'])await assert.rejects(m.start(id,jlink({probeUID})));await m.start(id,jlink());assert.equal(m.get(id).config.remotePort,19020);await m.stopAll();
 });
 test('probe start validates complete IDs/host/port while draft creation stays permissive',async()=>{
  const {manager:m}=harness();const id=m.add({kind:'probe'});for(const patch of [{probeUID:''},{probeUID:'bad\nUID'},{host:'-oProxyCommand=x'},{remotePort:1023},{remotePort:65536},{remotePort:5555.5}])await assert.rejects(m.start(id,probe(patch)));assert.deepEqual(m.get(id).config,{kind:'probe'});await m.start(id,probe());assert.equal(m.get(id).config.remotePort,5555);await m.stopAll();
@@ -66,3 +73,7 @@ test('stopAll awaits successful peers even when another cleanup fails',async()=>
 test('stopAll blocks reentrant starts from snapshot listeners before shutdown begins',async()=>{
  const {manager:m}=harness();const id=m.add(serial());await m.start(id);let attempt,once=false;m.on('snapshot',rows=>{if(!once&&rows.some(row=>row.phase==='stopping')){once=true;attempt=m.start(id,serial({baud:921600})).then(()=>null,error=>error);}});await m.stopAll();const error=await attempt;await m.stopAll();assert.ok(error instanceof Error);assert.match(error.message,/停止/);assert.equal(m.get(id).config.baud,460800);
 });
+const flash=(patch={})=>({kind:'flash',probeDriver:'cmsisdap',probeUID:'DAP_001',host:'ssh-target',remotePort:5566,...patch});
+test('local flash and remote probe reserve the same physical CMSIS-DAP across hosts',async()=>{const {manager:m}=harness();const a=m.add(probe()),b=m.add(flash({host:'other-host'}));await m.start(a);await assert.rejects(m.start(b),/占用/);await m.stop(a);await m.start(b);assert.throws(()=>m.send(b,'unsafe'),/串口/);await m.stopAll();});
+test('local flash using J-Link shares the J-Link identity and every probe endpoint reservation',async()=>{const {manager:m}=harness();const a=m.add(jlink()),b=m.add(flash({probeDriver:'jlink',probeUID:'123456789'})),dap=m.add(probe({remotePort:5566}));await m.start(a);await assert.rejects(m.start(b),/占用/);await m.stop(a);await m.start(b);await assert.rejects(m.start(dap),/占用/);await m.stopAll();});
+test('invalid local flash driver and J-Link identities are rejected',async()=>{const {manager:m}=harness();const a=m.add(flash());for(const patch of [{probeDriver:'other'},{probeDriver:'jlink',probeUID:'DAP_001'},{probeDriver:'jlink',probeUID:'00123'}])await assert.rejects(m.start(a,flash(patch)));await m.start(a,flash());await m.stopAll();});

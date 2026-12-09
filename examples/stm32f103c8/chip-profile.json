@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "stm32f103c8-64k-reserve-last-1k-template",
+  "target": "stm32f103c8",
+  "image_address": "0x08000000",
+  "image_fill": 255,
+  "flash": [{"start": "0x08000000", "length": 65536}],
+  "ram": [{"start": "0x20000000", "length": 20480}],
+  "program": [{"start": "0x08000000", "length": 64512}],
+  "protected": [{"start": "0x0800fc00", "length": 1024}],
+  "identity": [
+    {"address": "0xe0042000", "width": 32, "mask": "0xfff", "value": "0x410"},
+    {"address": "0x1ffff7e0", "width": 16, "mask": "0xffff", "value": 64}
+  ]
+}

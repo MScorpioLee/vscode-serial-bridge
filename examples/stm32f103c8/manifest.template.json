@@ -1,0 +1,10 @@
+{
+  "files": {
+    "bin": {"sha256": "REPLACE_WITH_CURRENT_BIN_SHA256", "bytes": 0},
+    "elf": {"sha256": "REPLACE_WITH_MATCHING_ELF_SHA256", "bytes": 0}
+  },
+  "source_sha256": {
+    "src/main.c": "REPLACE_WITH_CURRENT_SOURCE_SHA256",
+    "linker/stm32f103c8.ld": "REPLACE_WITH_CURRENT_LINKER_SCRIPT_SHA256"
+  }
+}

@@ -1,8 +1,8 @@
 {
   "name": "serial-bridge",
   "displayName": "串口与探针映射 · Mac ↔ SSH",
-  "description": "多路本机串口与 CMSIS-DAP 探针，经 SSH 映射到远端工作区，独立控制并提供实时串口日志。",
-  "version": "0.2.2",
+  "description": "串口与探针本机直连或 SSH 映射，支持多通道日志监视及按芯片配置的 Mac 本机烧录与 GDB 调试。",
+  "version": "0.9.0",
   "publisher": "leslie",
   "license": "MIT",
   "engines": {
@@ -61,7 +61,7 @@
           "type": "string",
           "default": "~/.local/share/serialbridge/venv/bin/python3",
           "scope": "machine",
-          "description": "本机 Python 解释器路径，串口需要 pySerial 3.5，CMSIS-DAP 需要 pyOCD 0.46.1。"
+          "description": "本机 Python 解释器路径：串口需 pySerial 3.5；CMSIS-DAP 与 J-Link 需 pyOCD 0.46.1；J-Link 另需 pylink-square 和官方 SEGGER 软件包。"
         },
         "serialBridge.remoteDirectory": {
           "type": "string",

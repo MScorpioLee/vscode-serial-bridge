@@ -9,3 +9,14 @@ Serial Bridge is licensed under MIT. Python dependencies are installed separatel
 The VSIX is built with Microsoft `vsce` (MIT); the build tool is not bundled in the extension. [License](https://github.com/microsoft/vscode-vsce/blob/main/LICENSE)
 
 The extension communicates with OpenSSH and Python installations supplied by the host environment. It does not bundle firmware, vendor device packs, a flash algorithm or USB drivers.
+
+J-Link support uses pylink-square (Apache-2.0, https://github.com/square/pylink) and an independently installed SEGGER J-Link library. SEGGER software is not bundled or relicensed by this project; use remains subject to SEGGER terms.
+
+`helpers/pyocd_guard.py` includes a comparison template derived from pyOCD
+`utility/sockets.py` (Copyright (c) 2006–2020, 2025 Arm Limited; Copyright (c) 2021
+Chris Reed), under Apache-2.0. The bounded read replacement is marked in patched
+copies; original bytes and ownership/mode metadata are retained before patching.
+
+Local debugging uses an independently installed Arm GNU Toolchain GDB (GPLv3+).
+The toolchain and its dependencies are not bundled in the extension or public source export.
+Official downloads, license and source information: https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads .

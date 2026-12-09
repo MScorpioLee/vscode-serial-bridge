@@ -13,6 +13,10 @@ import os
 from pathlib import Path
 import re
 import selectors
+import socket
+import select
+import struct
+import uuid
 import signal
 import stat
 import sys
@@ -91,6 +95,15 @@ class RemoteBridge:
         self.status = self.directory / (args.name + ".status.json")
         self.owner_metadata = self.directory / ("." + args.name + ".owner.json")
         self.metadata_identity = None
+        self.allow_remote_baud = bool(getattr(args, 'allow_remote_baud', False))
+        self.default_baud = args.baud
+        self.control_path = self.directory / ('.' + args.name + '.control.sock')
+        self.client_path = self.directory / 'serialctl.py'
+        self.control_session = uuid.uuid4().hex
+        self.control_listener = None
+        self.control_identity = None
+        self.control_clients = {}
+        self.pending_baud = None
         self.master = self.slave = self.lock = -1
         self.selector = None
         self.logs = []
@@ -152,11 +165,164 @@ class RemoteBridge:
         os.set_blocking(1, False)
         self.selector = selectors.DefaultSelector()
         self.selector.register(0, selectors.EVENT_READ, "stdin")
+        self.setup_control()
         self.status_owned = True
         self.write_status()
         self.queue_json({"type": "ready", "port": str(self.port), "log": str(self.log),
                          "status": str(self.status), "raw": str(self.raw), "events": str(self.events),
-                         "dev_alias": self.dev_alias})
+                         "dev_alias": self.dev_alias, "control": str(self.control_path) if self.allow_remote_baud else None,
+                         "client": str(self.client_path) if self.allow_remote_baud else None,
+                         "control_session": self.control_session if self.allow_remote_baud else None})
+
+    def setup_control(self):
+        if not self.allow_remote_baud:
+            return
+        if len(os.fsencode(self.control_path)) > 100:
+            raise ValueError('Control socket path is too long; choose a shorter remote runtime directory')
+        encoded = globals().get('SERIALCTL_SOURCE_B64')
+        if encoded is None:
+            source_path = Path(globals().get('__file__', '')).with_name('serialctl.py')
+            source = source_path.read_bytes()
+        else:
+            if not isinstance(encoded, str) or len(encoded) > 180000:
+                raise ValueError('Invalid serial controller source')
+            source = base64.b64decode(encoded, validate=True)
+        if not 1 <= len(source) <= 128*1024:
+            raise ValueError('Serial controller source exceeds size bounds')
+        compile(source, 'serialctl.py', 'exec')
+        if os.path.lexists(self.client_path):
+            info = self.client_path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+                raise ValueError('Serial controller must be an owned regular file')
+        fd, temporary = tempfile.mkstemp(prefix='.serialctl-', dir=self.directory)
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                os.fchmod(stream.fileno(), 0o600);stream.write(source);stream.flush();os.fsync(stream.fileno())
+            os.replace(temporary, self.client_path)
+        finally:
+            if os.path.exists(temporary):os.unlink(temporary)
+        if os.path.lexists(self.control_path):
+            raise ValueError('Refusing to replace an unrelated control socket')
+        self.control_listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.control_listener.bind(str(self.control_path));os.chmod(self.control_path, 0o600)
+        info = self.control_path.lstat();self.control_identity = (info.st_dev, info.st_ino)
+        self.control_listener.listen(4);self.control_listener.setblocking(False)
+        self.selector.register(self.control_listener, selectors.EVENT_READ, 'control_listener')
+        self.save_owned_links()
+
+    def control_response(self, client, ok, message=None):
+        if client is None or client not in self.control_clients:
+            return
+        record = self.control_clients[client]
+        response = {'ok': ok, 'session': self.control_session, 'baud': self.baud,
+                    'default_baud': self.default_baud, 'allow_remote_baud': self.allow_remote_baud}
+        if message is not None:response['message'] = str(message)[:1000]
+        record['output'] = memoryview(json.dumps(response, separators=(',', ':')).encode()+b'\n')
+        record['deadline'] = time.monotonic()+2
+        self.selector.modify(client, selectors.EVENT_WRITE, ('control_client', client))
+
+    def close_control_client(self, client):
+        if self.pending_baud is not None and self.pending_baud['client'] is client:
+            self.pending_baud['client'] = None
+        self.control_clients.pop(client, None)
+        try:self.selector.unregister(client)
+        except (KeyError, ValueError):pass
+        client.close()
+
+    def accept_control(self):
+        client, _ = self.control_listener.accept();client.setblocking(False)
+        try:
+            if len(self.control_clients) >= 8:raise ValueError('Too many serial controller clients')
+            if hasattr(socket, 'SO_PEERCRED'):
+                _, uid, _ = struct.unpack('3i', client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                if uid != os.geteuid():raise ValueError('Serial controller peer is not the runtime owner')
+            elif callable(getattr(client, 'getpeereid', None)) and client.getpeereid()[0] != os.geteuid():
+                raise ValueError('Serial controller peer is not the runtime owner')
+            self.control_clients[client] = {'input': bytearray(), 'output': None, 'deadline': time.monotonic()+3}
+            self.selector.register(client, selectors.EVENT_READ, ('control_client', client))
+        except (OSError, ValueError):client.close()
+
+    def drain_before_baud(self):
+        # The caller must pause its producer. Queue all already accepted PTY
+        # bytes before the ordered control frame; never discard them to switch.
+        tty.setraw(self.slave, termios.TCSANOW)
+        for _ in range(4):
+            if self.output_size > MAX_QUEUE - 32768:
+                raise ValueError('Serial output is busy; pause writes before switching baud')
+            try:data = os.read(self.master, 16384)
+            except BlockingIOError:return
+            if not data:return
+            self.queue_pty_tx(data)
+        if select.select([self.master], [], [], 0)[0]:
+            raise ValueError('Serial output is busy; pause writes before switching baud')
+
+    def handle_control(self, client, message):
+        if not isinstance(message, dict) or message.get('session') != self.control_session:
+            raise ValueError('Serial control session is stale or invalid')
+        op = message.get('op')
+        if op not in ('get', 'set_baud', 'restore') or set(message) != ({'session','op','baud'} if op=='set_baud' else {'session','op'}):
+            raise ValueError('Unsupported serial control fields or operation')
+        if op == 'get':self.control_response(client, True);return
+        baud = message.get('baud') if op=='set_baud' else self.default_baud
+        if type(baud) is not int or not 50 <= baud <= 4000000:
+            raise ValueError('Baud must be an integer from50 to4000000')
+        if not self.allow_remote_baud or not self.connected or not self.check_lease():
+            raise ValueError('Remote baud switching is disabled or the channel is offline')
+        if self.pending_baud is not None:raise ValueError('A baud change is already in progress')
+        self.drain_before_baud()
+        identifier = 'baud-' + uuid.uuid4().hex
+        self.pending_baud = {'id': identifier, 'baud': baud, 'client': client, 'deadline': time.monotonic()+10}
+        self.control_clients[client]['deadline'] = time.monotonic()+11
+        self.queue_json({'type':'set_baud', 'id':identifier, 'baud':baud, 'last_heartbeat_id':self.last_heartbeat_id})
+        self.write_status()
+
+    def service_control(self, client, mask):
+        if client not in self.control_clients:return
+        record = self.control_clients[client]
+        try:
+            if mask & selectors.EVENT_WRITE and record['output'] is not None:
+                count = client.send(record['output']);record['output'] = record['output'][count:]
+                if count<=0 or not record['output']:self.close_control_client(client)
+                return
+            if mask & selectors.EVENT_READ:
+                chunk = client.recv(4096)
+                if not chunk:self.close_control_client(client);return
+                if self.pending_baud is not None and self.pending_baud['client'] is client:
+                    raise ValueError('Only one request is allowed per serial control connection')
+                record['input'].extend(chunk)
+                if len(record['input'])>4096:raise ValueError('Serial control request exceeds4096 bytes')
+                if b'\n' in record['input']:
+                    line, tail = bytes(record['input']).split(b'\n',1)
+                    if tail.strip():raise ValueError('Only one request is allowed per control connection')
+                    self.handle_control(client,json.loads(line))
+        except (BlockingIOError, InterruptedError):pass
+        except (ValueError, TypeError) as error:self.control_response(client,False,error)
+        except OSError:self.close_control_client(client)
+
+    def expire_control(self):
+        now = time.monotonic()
+        if self.pending_baud is not None and now > self.pending_baud['deadline']:
+            self.last_error = 'Baud change acknowledgement expired; channel stopped without replay'
+            self.control_response(self.pending_baud['client'], False, self.last_error)
+            self.running=False;self.connected=False;self.exit_code=1
+            self.drop_unwritten_requests();self.report_error(self.last_error)
+        for client, record in list(self.control_clients.items()):
+            if now > record['deadline']:self.close_control_client(client)
+
+    def baud_result(self, message):
+        pending = self.pending_baud
+        if (pending is None or message.get('id') != pending['id'] or type(message.get('ok')) is not bool
+                or type(message.get('baud')) is not int or not 50<=message['baud']<=4000000):
+            raise ValueError('Unexpected or stale baud acknowledgement')
+        if message['ok'] and message['baud'] != pending['baud']:
+            raise ValueError('Baud acknowledgement does not match the requested rate')
+        if not message['ok'] and message['baud'] != self.baud:
+            raise ValueError('Failed baud change did not confirm the previous rate')
+        self.baud=message['baud'];self.pending_baud=None
+        self.control_response(pending['client'],message['ok'],message.get('message'))
+        self.event_log.write(json.dumps({'type':'baud','updated_at':timestamp(),'baud':self.baud,
+            'default_baud':self.default_baud,'ok':message['ok']},separators=(',',':')).encode()+b'\n')
+        self.write_status()
 
     def make_link(self, path, target):
         # Never replace an existing file/link, even if its target looks stale.
@@ -177,6 +343,16 @@ class RemoteBridge:
         record = json.loads(raw)
         if not isinstance(record, dict) or not isinstance(record.get("links"), list) or len(record["links"]) > 2:
             raise ValueError("Invalid virtual port ownership metadata")
+        control = record.get('control')
+        if control is not None:
+            if (not isinstance(control,dict) or control.get('path')!=str(self.control_path)
+                    or type(control.get('device')) is not int or type(control.get('inode')) is not int):
+                raise ValueError('Invalid control socket ownership metadata')
+            try:
+                info=self.control_path.lstat()
+                if (stat.S_ISSOCK(info.st_mode) and info.st_uid==os.geteuid()
+                        and (info.st_dev,info.st_ino)==(control['device'],control['inode'])):self.control_path.unlink()
+            except FileNotFoundError:pass
         allowed = {str(self.port), str(Path("/dev") / self.args.name)}
         for link in record["links"]:
             if not isinstance(link, dict) or link.get("path") not in allowed:
@@ -199,6 +375,8 @@ class RemoteBridge:
         record = {"version": 1, "pid": os.getpid(), "links": [
             {"path": str(path), "target": target, "device": device, "inode": inode}
             for path, target, device, inode in self.owned_links]}
+        if self.control_identity is not None:
+            record['control']={'path':str(self.control_path),'device':self.control_identity[0],'inode':self.control_identity[1]}
         fd, temporary = tempfile.mkstemp(prefix="." + self.args.name + ".owner-", dir=self.directory)
         try:
             with os.fdopen(fd, "wb") as stream:
@@ -226,7 +404,12 @@ class RemoteBridge:
     def write_status(self, final=False):
         now = time.time()
         value = {"connected": self.connected and not final, "running": not final,
-                 "baud": self.baud, "updated_at": timestamp(), "updated_at_unix": now,
+                 "baud": self.baud, "default_baud": self.default_baud,
+                 "allow_remote_baud": self.allow_remote_baud, "baud_changing": self.pending_baud is not None,
+                 "control_socket": str(self.control_path) if self.allow_remote_baud else None,
+                 "control_client": str(self.client_path) if self.allow_remote_baud else None,
+                 "control_session": self.control_session if self.allow_remote_baud and not final else None,
+                 "updated_at": timestamp(), "updated_at_unix": now,
                  "last_seen": now,
                  "peer_heartbeat_age": None if self.last_peer_heartbeat is None else max(0.0, time.monotonic() - self.last_peer_heartbeat),
                  "last_heartbeat_id": self.last_heartbeat_id,
@@ -280,10 +463,11 @@ class RemoteBridge:
 
     def run(self):
         while self.running:
-            if not self.check_lease():
+            self.expire_control()
+            if not self.running or not self.check_lease():
                 break
             # Leave headroom for one complete PTY chunk/base64 frame.
-            events = selectors.EVENT_READ if not self.connected or self.output_size < MAX_QUEUE - MAX_DATA else 0
+            events = selectors.EVENT_READ if self.pending_baud is None and (not self.connected or self.output_size < MAX_QUEUE - MAX_DATA) else 0
             if self.to_pty:
                 events |= selectors.EVENT_WRITE
             self.interest(self.master, events, "pty")
@@ -295,8 +479,12 @@ class RemoteBridge:
                     self.read_stdin()
                 elif key.data == "stdout":
                     self.flush_stdout()
-                else:
-                    if mask & selectors.EVENT_READ:
+                elif key.data == 'control_listener':
+                    self.accept_control()
+                elif isinstance(key.data, tuple) and key.data[0] == 'control_client':
+                    self.service_control(key.data[1], mask)
+                elif key.data == 'pty':
+                    if mask & selectors.EVENT_READ and self.pending_baud is None:
                         self.read_pty()
                     if mask & selectors.EVENT_WRITE and self.to_pty:
                         self.flush_pty()
@@ -369,6 +557,9 @@ class RemoteBridge:
                 self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
             if connected and self.connected_since is None:
                 self.connected_since = time.monotonic()
+            if not connected and self.pending_baud is not None:
+                pending=self.pending_baud;self.pending_baud=None
+                self.control_response(pending['client'],False,'Serial channel became offline before the baud change was acknowledged')
             self.connected, self.baud = connected, baud
             if connected and not self.check_lease():
                 return
@@ -376,6 +567,8 @@ class RemoteBridge:
                 self.to_pty.clear()
                 self.drop_unwritten_requests()
             self.write_status()
+        elif kind == "baud_result":
+            self.baud_result(message)
         elif kind == "rx":
             data = self.decode_payload(message)
             if not self.connected:
@@ -436,6 +629,9 @@ class RemoteBridge:
         if not self.connected:
             self.counters["dropped_pty_bytes"] += len(data)
             return
+        self.queue_pty_tx(data)
+
+    def queue_pty_tx(self, data):
         self.request_id += 1
         self.queue_json({"type": "write", "data": base64.b64encode(data).decode("ascii"),
                          "id": "remote-" + str(self.request_id),
@@ -467,6 +663,14 @@ class RemoteBridge:
                 self.output.popleft()
 
     def close(self):
+        for client in list(self.control_clients):self.close_control_client(client)
+        if self.control_listener is not None:self.control_listener.close()
+        if self.control_identity is not None:
+            try:
+                info=self.control_path.lstat()
+                if stat.S_ISSOCK(info.st_mode) and (info.st_dev,info.st_ino)==self.control_identity:self.control_path.unlink()
+            except FileNotFoundError:pass
+        self.pending_baud=None
         self.connected = False
         self.to_pty.clear()
         if self.logs:
@@ -511,6 +715,7 @@ def arguments():
     parser.add_argument("--name", default="ttyT3")
     parser.add_argument("--baud", type=int, default=460800)
     parser.add_argument("--dev-alias", action="store_true")
+    parser.add_argument("--allow-remote-baud", action="store_true")
     parser.add_argument("--lease-seconds", type=float, default=8.0, help=argparse.SUPPRESS)
     parser.add_argument("--log-limit", type=int, default=LOG_LIMIT, help=argparse.SUPPRESS)
     args = parser.parse_args()

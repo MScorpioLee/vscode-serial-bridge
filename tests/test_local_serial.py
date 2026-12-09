@@ -6,6 +6,7 @@ import pathlib
 import select
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 import unittest
@@ -100,6 +101,32 @@ class LocalSerialTests(unittest.TestCase):
         self.assertEqual(result, payload)
         self.command(child, {"type": "stop"})
         self.assertEqual(child.wait(timeout=3), 0)
+
+    def test_local_log_tracks_utf8_rx_during_duplex_and_releases_pty_on_stop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / 'private' / 'serial-fixture.log'
+            child = self.start('--local-log', str(path), baud=115200)
+            ready = self.event(child)
+            self.assertEqual((ready['type'], ready['log'], ready['baud']), ('ready', str(path), 115200))
+            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            inbound = '本机日志\n'.encode()
+            for chunk in (inbound[:2], inbound[2:]):
+                os.write(self.master, chunk)
+                event = self.event(child)
+                self.assertEqual((event['type'], base64.b64decode(event['data'])), ('rx', chunk))
+            outbound = b'\x00\x7f\xff'
+            self.command(child, {'type':'write', 'data':base64.b64encode(outbound).decode(), 'id':'local'})
+            self.assertEqual(base64.b64decode(self.event(child)['data']), outbound)
+            self.assertTrue(select.select([self.master], [], [], 3)[0])
+            self.assertEqual(os.read(self.master, 32), outbound)
+            self.command(child, {'type':'stop'})
+            self.assertEqual(child.wait(timeout=3), 0)
+            self.assertEqual(path.read_bytes(), inbound)
+            next_child = self.start('--local-log', str(path), baud=9600)
+            self.assertEqual(self.event(next_child)['baud'], 9600)
+            self.command(next_child, {'type':'stop'})
+            self.assertEqual(next_child.wait(timeout=3), 0)
 
     def test_partial_ack_before_whole_buffer_can_drain(self):
         child = self.start()
