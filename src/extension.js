@@ -10,6 +10,7 @@ const {Bridge,validateRemoteDirectory,DEFAULT_REMOTE_DIRECTORY,LEGACY_REMOTE_DIR
 const {ProbeBridge}=require('./probe');
 const {JLinkBridge}=require('./jlink');
 const {LocalFlashBridge}=require('./local_flash');
+const {TcpBridge}=require('./tcp');
 const {MappingManager}=require('./mappings');
 const {html}=require('./panel');
 const {monitorPreferences}=require('./monitor_prefs');
@@ -43,9 +44,10 @@ function activate(context,options={}){
  const saved=context.workspaceState.get('mappings');
  const legacy=context.workspaceState.get('config');
  const defaults=newConfig();
- const migrate=config=>({...defaults,...config,remotePort:config?.remotePort??(config?.kind==='flash'?5566:config?.kind==='jlink'?19020:5555),remoteDirectory:config?.remoteDirectory??LEGACY_REMOTE_DIRECTORY});
+ const migrate=config=>({...defaults,...config,remotePort:config?.remotePort??(config?.kind==='tcp'?19080:config?.kind==='flash'?5566:config?.kind==='jlink'?19020:5555),remoteDirectory:config?.remoteDirectory??LEGACY_REMOTE_DIRECTORY});
  const configs=Array.isArray(saved)&&saved.length?saved.map(item=>({...item,config:migrate(item.config)})):legacy&&typeof legacy==='object'?[{id:'legacy',config:migrate(legacy)}]:[{id:'default',config:defaults}];
  const manager=new MappingManager({configs,createBridge:config=>{
+  if(config.kind==='tcp')return new TcpBridge({root:context.extensionPath});
   const options={root:context.extensionPath,python:python()};
   return config.kind==='probe'?new ProbeBridge(options):config.kind==='jlink'?new JLinkBridge(options):config.kind==='flash'?new LocalFlashBridge(options):new Bridge(options);
  }});activeManager=manager;
@@ -76,7 +78,7 @@ function activate(context,options={}){
  function update(){
   const list=manager.list(),connected=list.filter(x=>x.phase==='connected').length,starting=list.some(x=>x.phase==='starting');
   status.text=connected?`$(plug) ${connected} 路已连接`:starting?'$(sync~spin) 通道连接中':'$(plug) 串口映射';
-  status.tooltip=list.map(x=>`${x.config.kind==='flash'?'本机烧录与调试':x.config.kind==='probe'?'CMSIS-DAP':x.config.kind==='jlink'?'J-Link':x.config.name}：${x.message}`).join('\n');
+  status.tooltip=list.map(x=>`${x.config.kind==='tcp'?'TCP '+x.config.targetHost+':'+x.config.targetPort:x.config.kind==='flash'?'本机烧录与调试':x.config.kind==='probe'?'CMSIS-DAP':x.config.kind==='jlink'?'J-Link':x.config.name}：${x.message}`).join('\n');
   previewSessions=new Map(list.filter(item=>item.phase==='connected').map(item=>[item.id,token(instance,manager.get(item.id))]));
   display.setSessions(previewSessions);
   for(const queue of previewSubscribers)queue.setSessions(previewSessions);
@@ -109,6 +111,7 @@ function activate(context,options={}){
    }else output.appendLine('J-Link 枚举暂不可用：'+results[2].reason.message);
    for(const item of manager.list()){
     const entry=manager.get(item.id);
+    if(entry.config.kind==='tcp')continue;
     if(entry.bridge.snapshot().phase!=='idle')continue;
     if(!entry.config.device){const used=manager.list().filter(x=>x.id!==entry.id).map(x=>x.config.device);const device=devices.find(d=>d.vid&&!used.includes(d.device));if(device)entry.config.device=device.device;}
     const available=driverFor(entry.config)==='jlink'?jlinks:probes;
@@ -135,11 +138,11 @@ function activate(context,options={}){
    if(m.command==='remove'){await manager.remove(id);if(id===selectedId)selectedId=manager.list()[0]?.id;persist();update();return;}
    if(m.command==='start'){
     const config={...defaults,...entry.config,...m.config};
-    if(config.target!=='local')config.remoteDirectory=directoryOverride()??entry.config.remoteDirectory??defaults.remoteDirectory;
+    if(config.kind!=='tcp'&&config.target!=='local')config.remoteDirectory=directoryOverride()??entry.config.remoteDirectory??defaults.remoteDirectory;
     if(['probe','jlink','flash'].includes(config.kind)){
      const available=driverFor(config)==='jlink'?jlinks:probes;
      if(!available.some(p=>p.uid===config.probeUID))throw Error('探针已拔出，请刷新并重新选择');
-    }else if(!devices.some(d=>d.device===config.device))throw Error('串口已拔出，请刷新并重新选择');
+    }else if(config.kind!=='tcp'&&!devices.some(d=>d.device===config.device))throw Error('串口已拔出，请刷新并重新选择');
     try{await manager.start(id,config);}finally{persist();}
    }else if(m.command==='stop')await manager.stop(id);
    else if(m.command==='send')manager.send(id,m.text,m.hex,m.newline);

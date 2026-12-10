@@ -56,6 +56,70 @@ test('embedded connection row exposes one relevant start or stop action',()=>{
  p.snapshot('fixture','idle');
  assert.equal(p.nodes.get('start').hidden,false);assert.equal(p.nodes.get('stop').hidden,true);
 });
+function tcpSnapshot(p,phase='idle',extra={}){
+ p.receive({type:'snapshot',selectedId:'tcp',devices:[],hosts:['nas'],probes:[],jlinks:[],mappings:[{id:'tcp',session:'tcp-session',phase,message:'隧道状态',config:{kind:'tcp',target:'ssh',host:'nas',name:'lanWeb',targetHost:'192.168.1.20',targetPort:80,remotePort:19080},...extra}]});
+}
+test('TCP channel starts without a local USB device and sends its explicit LAN target',()=>{
+ const p=panel({}, {}, {embedded:true});tcpSnapshot(p);
+ assert.equal(p.nodes.get('targetHost').value,'192.168.1.20');
+ assert.equal(p.nodes.get('targetPort').value,'80');assert.equal(p.nodes.get('probePort').value,'19080');
+ assert.equal(p.nodes.get('serialLocal').disabled,true);assert.equal(p.nodes.get('probeLocal').disabled,true);
+ assert.equal(p.nodes.get('start').disabled,false);assert.equal(p.nodes.get('start').textContent,'建立 TCP 映射');
+ assert.equal(p.nodes.get('sender').hidden,true);assert.equal(p.nodes.get('counters').hidden,true);
+ assert.equal(p.nodes.get('refreshAll').hidden,true,'USB scan is unrelated to a LAN-only channel');
+ assert.equal(p.nodes.get('openLog').hidden,true);assert.equal(p.nodes.get('toggleMonitor').hidden,true);
+ p.nodes.get('configuration').fire('submit',{preventDefault(){}});
+ const start=p.sent.find(message=>message.command==='start');
+ assert.equal(start.mappingId,'tcp');
+ assert.deepEqual([start.config.kind,start.config.target,start.config.host,start.config.targetHost,start.config.targetPort,start.config.remotePort],['tcp','ssh','nas','192.168.1.20',80,19080]);
+ assert.equal(p.nodes.get('stop').textContent,'停止 TCP 映射');
+});
+test('TCP endpoints are copyable only during the current live tunnel and never accept UART sends',()=>{
+ const p=panel();tcpSnapshot(p,'connected',{remote:{endpoint:'127.0.0.1:19080',target:'192.168.1.20:80'}});
+ assert.equal(p.nodes.get('copyPort').textContent,'复制远端地址');assert.equal(p.nodes.get('copyPort').disabled,false);
+ assert.equal(p.nodes.get('remotePort').textContent,'127.0.0.1:19080');
+ p.nodes.get('sendText').value='do-not-send';p.nodes.get('sendText').fire('keydown',{ctrlKey:true,key:'Enter',preventDefault(){}});
+ p.nodes.get('openLog').fire('click');
+ assert.equal(p.sent.filter(message=>['send','openLog'].includes(message.command)).length,0);
+ p.receive({type:'dataBatch',frames:[{id:'tcp',session:'tcp-session',type:'rx',data:Buffer.from('not UART payload').toString('base64')}],dropped:[]});p.paint();
+ assert.doesNotMatch(p.log(),/not UART payload/);assert.doesNotMatch(p.log(),/串口会话已连接/);
+ p.nodes.get('stop').fire('click');assert.equal(p.nodes.get('copyPort').disabled,true);
+});
+test('TCP validates its target fields and changing back to UART restores ordinary serial controls',()=>{
+ const p=panel();tcpSnapshot(p);
+ change(p,'targetHost','http://192.168.1.20/path','input');assert.equal(p.nodes.get('start').disabled,true);
+ change(p,'targetHost','[2001:db8::1]','input');assert.equal(p.nodes.get('start').disabled,false);
+ change(p,'targetPort','0','input');assert.equal(p.nodes.get('start').disabled,true);
+ change(p,'targetPort','443','input');
+ change(p,'kind','serial','input');
+ assert.equal(p.nodes.get('tcpLocal').hidden,true);assert.equal(p.nodes.get('serialLocal').hidden,false);
+ assert.equal(p.nodes.get('sender').hidden,false);assert.equal(p.nodes.get('toggleMonitor').hidden,false);
+ assert.equal(p.nodes.get('refreshAll').hidden,false);
+ assert.equal(p.nodes.get('start').disabled,true,'UART still requires an enumerated physical serial device');
+});
+test('UART monitor selectors exclude TCP and selecting a TCP channel exits monitor mode',()=>{
+ const p=panel();
+ const uart={id:'uart',session:'u',phase:'connected',config:{kind:'serial',device:'/dev/mock',host:'nas',name:'UART'}};
+ const tcp={id:'tcp',session:'t',phase:'connected',config:{kind:'tcp',target:'ssh',host:'nas',name:'web',targetHost:'192.168.1.20',targetPort:80,remotePort:19080}};
+ p.receive({type:'snapshot',selectedId:'uart',devices:[{device:'/dev/mock'}],hosts:['nas'],mappings:[uart,tcp]});
+ p.nodes.get('toggleMonitor').fire('click');
+ assert.ok(p.nodes.get('pane0Channel').children.some(option=>option.value==='uart'));
+ assert.ok(!p.nodes.get('pane0Channel').children.some(option=>option.value==='tcp'));
+ p.nodes.get('mapping').value='tcp';p.nodes.get('mapping').fire('change');
+ assert.equal(p.nodes.get('monitor').hidden,true);assert.equal(p.nodes.get('configuration').hidden,false);
+ assert.equal(p.nodes.get('sender').hidden,true);
+});
+test('restoring an open UART monitor on a saved TCP selection keeps TCP controls reachable',()=>{
+ const p=panel({selectedId:'tcp',monitor:{open:true,layout:'grid',panes:[{binding:'uart-kept'}]}});
+ tcpSnapshot(p);
+ assert.equal(p.nodes.get('monitor').hidden,true);
+ assert.equal(p.nodes.get('configuration').hidden,false);
+ assert.equal(p.nodes.get('mappingLog').hidden,false);
+ assert.equal(p.nodes.get('start').disabled,false);
+ assert.equal(p.state().monitor.layout,'grid');
+ assert.equal(p.state().monitor.panes[0].binding,'uart-kept');
+ assert.ok(!p.sent.some(message=>['start','stop','stopAll','send'].includes(message.command)));
+});
 test('high frequency preview paints once per animation frame and ignores an old binding',()=>{
  const p=panel();p.snapshot();const before=p.paintCount();
  for(let i=0;i<100;i++)p.receive({type:'dataBatch',frames:[{id:'a',session:'current',type:'rx',data:Buffer.from('log').toString('base64')}],dropped:[]});

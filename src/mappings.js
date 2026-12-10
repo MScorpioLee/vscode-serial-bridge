@@ -2,6 +2,7 @@
 const {EventEmitter} = require('node:events');
 const {randomUUID} = require('node:crypto');
 const {validateConfig, validateProbeRouting} = require('./bridge');
+const {validateTcpConfig} = require('./tcp');
 const ACTIVE = new Set(['starting', 'connected', 'stopping']);
 
 function copyConfig(config = {}) {
@@ -11,6 +12,7 @@ function copyConfig(config = {}) {
 function validateMapping(config) {
  const c = copyConfig(config), kind = c.kind || 'serial';
  if (kind === 'serial') return {...validateConfig(c), kind};
+ if (kind === 'tcp') return validateTcpConfig(c);
  if (!['probe','jlink','flash'].includes(kind)) throw Error('映射类型无效');
  const driver = kind === 'flash' ? (c.probeDriver ?? 'cmsisdap') : (kind === 'jlink' ? 'jlink' : 'cmsisdap');
  if (!['cmsisdap','jlink'].includes(driver)) throw Error('探针驱动无效');
@@ -20,11 +22,12 @@ function validateMapping(config) {
  return {...c, ...routing, kind, ...(kind==='flash'?{probeDriver:driver}:{})};
 }
 function resourceKeys(config) {
+ if(config.kind==='tcp')return ['tcp-listener:'+JSON.stringify([config.host,config.remotePort])];
  const probe=['probe','jlink','flash'].includes(config.kind);
  const physicalKind=config.kind==='flash'?(config.probeDriver==='jlink'?'jlink':'probe'):config.kind;
  const physicalID=probe?(physicalKind==='probe'?config.probeUID.toLowerCase():config.probeUID):config.device.replace(/^\/dev\/tty\./,'/dev/cu.');
  const keys=[physicalKind+':'+physicalID];
- if(config.target==='ssh')keys.push(probe?'probe-endpoint:'+JSON.stringify([config.host,config.remotePort]):'serial-endpoint:'+JSON.stringify([config.host,config.name]));
+ if(config.target==='ssh')keys.push(probe?'tcp-listener:'+JSON.stringify([config.host,config.remotePort]):'serial-endpoint:'+JSON.stringify([config.host,config.name]));
  return keys;
 }
 
@@ -99,7 +102,7 @@ class MappingManager extends EventEmitter {
  reserve(entry, keys) {
   for (const key of keys) {
    const existing = this.reservations.get(key);
-   if (existing && existing.id !== entry.id) throw Error('该设备或远端名称已被其他映射占用');
+   if (existing && existing.id !== entry.id) throw Error('该设备或远端端口/名称已被其他映射占用');
   }
   const claim = {id:entry.id, keys, token:Symbol(entry.id), released:false};
   for (const key of keys) {
@@ -216,6 +219,7 @@ class MappingManager extends EventEmitter {
  }
  send(id, text, hex, newline) {
   const entry = this.get(id);
+  if (entry.config.kind==='tcp') throw Error('TCP 通道请通过远端地址访问，不支持串口发送');
   if (['probe','jlink','flash'].includes(entry.config.kind)) throw Error('探针通道不支持串口发送');
   if (entry.intent || entry.removing || entry.bridge.snapshot().phase !== 'connected') throw Error('请先启动映射');
   if (typeof entry.bridge.send !== 'function') throw Error('当前通道不支持发送');

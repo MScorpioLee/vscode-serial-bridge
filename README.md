@@ -1,7 +1,9 @@
 # Serial Bridge
 
 
-## 1.1.0 统一工作台
+## 1.2.0 统一工作台
+
+新增局域网TCP类型：以Mac可达的IP/DNS和目标端口为源，经SSH转发到远端127.0.0.1:端口；支持与串口/探针独立启停，不记录应用载荷，不自动重连。远端需要Linux、Python3和SSH反向转发。
 
 修复内嵌页面阻止串口启用/日志绑定表单提交的问题，并精简重复标题、设备刷新和远端主机控件。
 
@@ -13,11 +15,11 @@
 
 在 Mac 的 VS Code 中直接使用本机串口与探针，或把它们映射给 Linux SSH 主机。
 
-研发版本 **1.1.0** · [English](README.en.md) · [源代码](https://github.com/MScorpioLee/vscode-serial-bridge)
+研发版本 **1.2.0** · [English](README.en.md) · [源代码](https://github.com/MScorpioLee/vscode-serial-bridge)
 
 0.2.2 修复频繁收发时停止映射可能卡住的问题：拥塞时仍处理停止指令，停止时取消尚未发送的数据，并正确回收已退出的辅助进程。日志预览合并刷新并限制积压，避免大量日志影响按钮响应。
 
-## 1.1.0 新增
+## 1.2.0 新增
 
 - 连接方式可选「本机直连」或「SSH 映射」；本机模式不建立 SSH。
 - 串口多通道监视器支持单窗、左右双窗、上下双窗和四宫格，拖动分隔线并保存布局。
@@ -58,7 +60,7 @@ python3 -m venv ~/.local/share/serialbridge/venv
 在 VS Code 扩展面板菜单中选择 **Install from VSIX…**，或运行：
 
 ```sh
-code --install-extension ./serial-bridge-1.1.0.vsix
+code --install-extension ./serial-bridge-1.2.0.vsix
 ```
 
 此说明使用 VSIX 安装流程，不代表扩展已经上架 Marketplace。
@@ -177,7 +179,7 @@ Install `pylink-square` and the official SEGGER J-Link Software and Documentatio
 
 以下 `--device/--board/--profile` 命令属于保留的 **F002 预设**：
 
-面板“复制调用命令”返回 `python3 <client> --status <status>`。追加 `--project <项目目录> --device hc32f002c4pb --board pcb20261130 --profile sleep38k4_lpuart --check` 仅校验；将 `--check` 改为 `--program` 才烧录。项目需包含 `output/1.1.0/pcb20261130/sleep38k4_lpuart/manifest.json`、其对应 bin 和 `vendor/packs/HDSC.HC32F002.1.1.1.pack`，清单需记录源码 SHA256。可显式指定 `--image`、`--manifest`、`--pack`，仍必须通过清单校验。
+面板“复制调用命令”返回 `python3 <client> --status <status>`。追加 `--project <项目目录> --device hc32f002c4pb --board pcb20261130 --profile sleep38k4_lpuart --check` 仅校验；将 `--check` 改为 `--program` 才烧录。项目需包含 `output/1.2.0/pcb20261130/sleep38k4_lpuart/manifest.json`、其对应 bin 和 `vendor/packs/HDSC.HC32F002.1.1.1.pack`，清单需记录源码 SHA256。可显式指定 `--image`、`--manifest`、`--pack`，仍必须通过清单校验。
 
 调试使用同一调用入口，追加 `--project <项目目录> --device hc32f002c4pb --board pcb20261130 --profile sleep38k4_lpuart --debug --actions <JSON文件> --elf <ELF路径>`。ELF 省略时默认取所选 bin 的同名 `.elf`；可先用 `--check --elf <ELF路径>` 离线检查调试材料。批量操作支持暂停、限时运行、单步、硬件断点、寄存器、调用栈、局部变量及受限内存读取。接口不接收任意 GDB/shell 命令。调试前备份并核对芯片现有程序与 image/ELF，不符则拒绝；需明确先烧录后再调试，不会自动刷写。每批次结束默认保持暂停，不自动复位或恢复运行。
 

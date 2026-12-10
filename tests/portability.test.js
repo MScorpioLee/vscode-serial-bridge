@@ -35,6 +35,7 @@ function fixture({saved={},authority,sshConfig='',directory='~/.local/share/seri
   if(name==='node:child_process')return {execFile};
   if(name==='./bridge')return {...nativeRequire(name),Bridge:serialBridge||FakeBridge};
   if(name==='./probe')return {ProbeBridge:FakeBridge};
+  if(name==='./tcp')return {TcpBridge:class extends FakeBridge{constructor(options){super(options);this.isTcp=true;}}};
   if(name==='./local_flash')return {LocalFlashBridge:class extends FakeBridge{constructor(options){super(options);this.isLocalFlash=true;}}};
   if(name==='./jlink')return {JLinkBridge:class extends FakeBridge{constructor(options){super(options);this.isJLink=true;}}};
   return nativeRequire(name);
@@ -47,6 +48,17 @@ function fixture({saved={},authority,sshConfig='',directory='~/.local/share/seri
  return {api,state,workers,handlers,vscode,clipboard,commands,openSidebar,sidebar,get processCalls(){return processCalls;}};
 }
 const configOf=f=>f.api.snapshot().mappings[0].config;
+test('TCP channels start without USB enumeration or an applicable serial runtime directory',async()=>{
+ const config={kind:'tcp',target:'ssh',host:'ssh-target',name:'lanWeb',targetHost:'192.0.2.10',targetPort:80,remotePort:19080};
+ const f=fixture({saved:{mappings:[{id:'network',config}]},directory:'invalid directory',explicitDirectory:true});
+ const row=f.api.snapshot().mappings[0];
+ await f.handlers.message({command:'start',mappingId:row.id,session:row.session,config});
+ assert.equal(f.workers.at(-1).isTcp,true);
+ assert.equal(f.workers.at(-1).phase,'connected');
+ assert.equal(f.workers.at(-1).config.targetHost,'192.0.2.10');
+ assert.equal(f.processCalls,0);
+ await f.api.stop();
+});
 test('new installs use generic defaults and current SSH workspace alias first',async()=>{
  const f=fixture({authority:'ssh-remote+workspace-target',sshConfig:'Host ssh-target backup-target\n  HostName example.invalid\nHost *\n'});
  const c=configOf(f);assert.equal(c.host,'workspace-target');assert.equal(c.name,'ttyBoard');assert.equal(c.baud,115200);assert.equal(c.allowRemoteBaud,false);assert.equal(c.remoteDirectory,'~/.local/share/serialbridge');assert.equal(c.device,'');assert.deepEqual(Array.from(f.api.snapshot().hosts),['workspace-target','ssh-target','backup-target']);assert.equal(f.processCalls,0);assert.ok(f.workers.every(x=>x.phase==='idle'));await f.api.stop();

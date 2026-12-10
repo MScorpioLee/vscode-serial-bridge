@@ -8,6 +8,7 @@ function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve
 const serial=(patch={})=>({kind:'serial',device:'/dev/cu.a',host:'ssh-target',name:'ttyA',baud:460800,dataBits:8,stopBits:1,parity:'none',flowControl:'none',...patch});
 const probe=(patch={})=>({kind:'probe',probeUID:'DAP_001',host:'ssh-target',remotePort:5555,...patch});
 const jlink=(patch={})=>({kind:'jlink',probeUID:'123456789',host:'ssh-target',remotePort:19020,...patch});
+const tcp=(patch={})=>({kind:'tcp',target:'ssh',host:'ssh-target',targetHost:'192.0.2.10',targetPort:80,remotePort:19080,name:'lanWeb',...patch});
 class FakeBridge extends EventEmitter {
  constructor(plan={}){super();this.plan=plan;this.phase='idle';this.rxBytes=0;this.txBytes=0;this.startCalls=0;this.stopCalls=0;this.sent=[];}
  snapshot(){return {phase:this.phase,message:this.message||'',rxBytes:this.rxBytes,txBytes:this.txBytes,config:undefined};}
@@ -17,6 +18,22 @@ class FakeBridge extends EventEmitter {
  receive(text){this.rxBytes+=Buffer.byteLength(text);this.emit('data',{type:'rx',data:Buffer.from(text).toString('base64')});this.emit('snapshot');}
 }
 function harness(configs=[]){const workers=[],plans=[];const manager=new MappingManager({configs,createBridge:config=>{const b=new FakeBridge(plans.shift());b.factoryConfig=config;workers.push(b);return b;}});return {manager,workers,plans};}
+
+test('TCP mapping needs no USB ownership and cannot accept UART sends',async()=>{
+ const {manager:m}=harness();
+ const network=m.add(tcp({device:'/dev/cu.a'})),uart=m.add(serial());
+ await m.start(network);await m.start(uart);
+ assert.equal(m.get(network).config.targetHost,'192.0.2.10');
+ assert.throws(()=>m.send(network,'unsafe UART bytes'),/TCP|串口/);
+ assert.equal(m.persisted().find(row=>row.id===network).config.remotePort,19080);
+ await m.stop(network);assert.equal(m.get(uart).bridge.phase,'connected');await m.stopAll();
+});
+test('TCP listeners share endpoint reservations with probes, but permit the same target on different ports',async()=>{
+ const {manager:m}=harness();
+ const network=m.add(tcp()),dap=m.add(probe({remotePort:19080})),second=m.add(tcp({remotePort:19081}));
+ await m.start(network);await assert.rejects(m.start(dap),/占用|使用|重复/);
+ await m.start(second);await m.stop(network);await m.start(dap);await m.stopAll();
+});
 
 test('independent workers isolate data/counters and one stop leaves the other connected',async()=>{
  const {manager:m}=harness();const a=m.add(serial()),b=m.add(serial({device:'/dev/cu.b',name:'ttyB'}));const data=[];m.on('data',x=>data.push(x));await Promise.all([m.start(a),m.start(b)]);const first=m.get(a).bridge,second=m.get(b).bridge;first.receive('one');second.receive('second');m.send(a,'X',false,'none');assert.equal(m.list().find(x=>x.id===a).rxBytes,3);assert.equal(m.list().find(x=>x.id===b).rxBytes,6);assert.equal(m.list().find(x=>x.id===a).txBytes,1);assert.deepEqual(data.map(x=>x.id),[a,b]);await m.stop(a);assert.equal(second.phase,'connected');assert.throws(()=>m.send(a,'late'));assert.equal(first.sent.length,1);await m.stopAll();

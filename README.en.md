@@ -1,7 +1,9 @@
 # Serial Bridge
 
 
-## 1.1.0 unified workbench
+## 1.2.0 unified workbench
+
+Adds LAN TCP channels: forward a Mac-reachable TCP host/port to the SSH host’s loopback listener using native OpenSSH. Independent lifecycle, no payload logs or automatic reconnect. Requires Linux/Python3 on the SSH host.
 
 Fixes native enable/bind form events blocked by the embedded frame sandbox, and simplifies repeated headings, device scan actions and direct-host controls.
 
@@ -13,11 +15,11 @@ Choose Mac-local or direct SSH-host Tuya login. Direct mode executes cloud reque
 
 Connect local serial devices and CMSIS-DAP probes on a Mac to a Linux SSH host from VS Code.
 
-Development version **1.1.0** · [中文](README.md) · [Source](https://github.com/MScorpioLee/vscode-serial-bridge)
+Development version **1.2.0** · [中文](README.md) · [Source](https://github.com/MScorpioLee/vscode-serial-bridge)
 
 0.2.2 fixes stopping a channel under heavy traffic: stop commands remain readable during backpressure, unsent writes are cancelled, and exited helper processes are reaped without waiting for inherited output pipes. Bounded, batched log previews keep the controls responsive.
 
-## New in 1.1.0
+## New in 1.2.0
 
 - Choose local-only access or SSH mapping. Local mode does not start SSH.
 - Monitor up to four panes with independent channel bindings, filters, scrolling and saved split ratios.
@@ -53,7 +55,7 @@ Use a VSIX from [GitHub Releases](https://github.com/MScorpioLee/vscode-serial-b
 In the VS Code Extensions menu, choose **Install from VSIX…**, or run:
 
 ```sh
-code --install-extension ./serial-bridge-1.1.0.vsix
+code --install-extension ./serial-bridge-1.2.0.vsix
 ```
 
 These instructions do not imply Marketplace availability.
@@ -169,7 +171,7 @@ Generic use appends `--chip-config <profile.json> --project <project> --image <f
 
 The following commands describe the retained **F002 preset**:
 
-The panel copies `python3 <client> --status <status>`. Append `--project <project> --device hc32f002c4pb --board pcb20261130 --profile sleep38k4_lpuart --check` for validation without opening the probe; replace `--check` with `--program` to write the chip explicitly. Expected inputs are a bin and source-SHA256 manifest under `output/1.1.0/pcb20261130/sleep38k4_lpuart/` plus `vendor/packs/HDSC.HC32F002.1.1.1.pack`. Optional `--image`, `--manifest` and `--pack` paths do not bypass validation.
+The panel copies `python3 <client> --status <status>`. Append `--project <project> --device hc32f002c4pb --board pcb20261130 --profile sleep38k4_lpuart --check` for validation without opening the probe; replace `--check` with `--program` to write the chip explicitly. Expected inputs are a bin and source-SHA256 manifest under `output/1.2.0/pcb20261130/sleep38k4_lpuart/` plus `vendor/packs/HDSC.HC32F002.1.1.1.pack`. Optional `--image`, `--manifest` and `--pack` paths do not bypass validation.
 
 For debugging, append `--project <project> --device hc32f002c4pb --board pcb20261130 --profile sleep38k4_lpuart --debug --actions <actions.json> --elf <firmware.elf>` to the same entry command. When omitted, the ELF defaults to the selected bin's basename with an `.elf` extension. `--check --elf <firmware.elf>` validates debug materials without hardware access. Batches support halt, bounded continue, step, next, hardware breakpoints, registers, backtraces, locals and restricted memory reads; arbitrary GDB or shell commands are not accepted. Before debugging, the runner backs up flash and requires the current chip image to match the supplied image/ELF. A mismatch is rejected: explicitly program first if a firmware change is intended. Each batch ends halted, with no automatic reset or resume.
 

@@ -187,3 +187,54 @@ test('Chromium native clicks on retained serial and Tuya forms reach their own h
   assert.equal(actual.tuyaHeading,'云端设备');assert.equal(actual.connectionSettings,true);
  } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('Chromium starts a TCP channel without hidden USB or probe fields blocking native validation', {skip:process.env.SERIALBRIDGE_BROWSER_TEST!=='1'}, ()=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+ const chrome=process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+ assert.ok(fs.existsSync(chrome),'Provide an existing CHROME_BIN; this test never downloads a browser');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'serial-suite-tcp-browser-'));
+ try {
+  const serialHtml=require('../src/panel').html({}, {}, {}, {embedded:true});
+  let source=html({}, {}, {serialHtml,tuyaHtml:'<!doctype html><html><head></head><body>Fixture only</body></html>'});
+  const nonce=source.match(/<script nonce="([^"]+)"/)[1];
+  const mapping={id:'tcp-fixture',session:'tcp-session',phase:'idle',message:'Fixture only',config:{kind:'tcp',target:'ssh',host:'fixture-nas',name:'fixtureWeb',targetHost:'2001:db8::10',targetPort:443,remotePort:19081}};
+  const snapshot={type:'snapshot',selectedId:mapping.id,devices:[],probes:[],jlinks:[],hosts:['fixture-nas'],mappings:[mapping]};
+  const setup=`
+   window.received=[];window.fixtureResult={};window.fixtureErrors=[];
+   window.acquireVsCodeApi=()=>({getState:()=>({}),setState:()=>{},postMessage:message=>{
+    window.received.push(message);
+    if(message.suiteLane!=='serial')return;
+    if(message.message.command==='ready'){
+     setTimeout(()=>window.postMessage({suiteLane:'serial',message:${JSON.stringify(snapshot)}},'*'),0);
+     setTimeout(()=>{try{
+      const doc=document.getElementById('serialFrame').contentDocument;
+      window.fixtureResult={valid:doc.getElementById('configuration').checkValidity(),deviceDisabled:doc.getElementById('device').matches(':disabled'),probeDisabled:doc.getElementById('probeUID').matches(':disabled'),startDisabled:doc.getElementById('start').disabled,target:doc.getElementById('target').value};
+      doc.getElementById('start').click();
+     }catch(error){window.fixtureErrors.push(error.message);}},150);
+    }
+    if(message.message.command==='start'){
+     const value=${JSON.stringify(snapshot)};value.mappings[0].phase='connected';value.mappings[0].message='隧道已建立；目标服务尚未验证';value.mappings[0].remote={endpoint:'127.0.0.1:19081',target:'[2001:db8::10]:443'};
+     setTimeout(()=>window.postMessage({suiteLane:'serial',message:value},'*'),0);
+     setTimeout(()=>{try{
+      const doc=document.getElementById('serialFrame').contentDocument;
+      Object.assign(window.fixtureResult,{senderHidden:doc.getElementById('sender').hidden,countersHidden:doc.getElementById('counters').hidden,monitorHidden:doc.getElementById('toggleMonitor').hidden,scanHidden:doc.getElementById('refreshAll').hidden,copyLabel:doc.getElementById('copyPort').textContent});
+      doc.getElementById('copyPort').click();doc.getElementById('stop').click();doc.getElementById('copyPort').click();
+     }catch(error){window.fixtureErrors.push(error.message);}},120);
+    }
+   }});
+  `;
+  const verify=`setTimeout(()=>document.body.setAttribute('data-tcp-result',JSON.stringify({commands:window.received.filter(x=>['start','copyPort','stop','send'].includes(x.message.command)),ui:window.fixtureResult,errors:window.fixtureErrors})),1100);`;
+  const script=code=>'<script nonce="'+nonce+'">'+code+'<'+'/script>';
+  source=source.replace('<script nonce="'+nonce+'">',script(setup)+'<script nonce="'+nonce+'">').replace(/<\/body><\/html>$/,script(verify)+'</body></html>');
+  const file=path.join(dir,'suite.html');fs.writeFileSync(file,source);
+  const result=spawnSync(chrome,['--headless','--enable-logging=stderr','--disable-gpu','--no-first-run','--disable-extensions','--disable-background-networking','--user-data-dir='+path.join(dir,'profile'),'--dump-dom','--virtual-time-budget=2000','file://'+file],{encoding:'utf8',timeout:20000,maxBuffer:2*1024*1024});
+  assert.equal(result.status,0,result.stderr);
+  const raw=result.stdout.match(/data-tcp-result="([^"]+)"/);assert.ok(raw,result.stderr);
+  const actual=JSON.parse(raw[1].replace(/&quot;/g,'"').replace(/&amp;/g,'&'));
+  assert.deepEqual(actual.errors,[],result.stderr);
+  const starts=actual.commands.filter(value=>value.message.command==='start');assert.equal(starts.length,1,JSON.stringify(actual));
+  assert.equal(starts[0].message.config.kind,'tcp');assert.equal(starts[0].message.config.targetHost,'2001:db8::10');assert.equal(starts[0].message.config.targetPort,443);assert.equal(starts[0].message.config.remotePort,19081);
+  assert.deepEqual(actual.ui,{valid:true,deviceDisabled:true,probeDisabled:true,startDisabled:false,target:'ssh',senderHidden:true,countersHidden:true,monitorHidden:true,scanHidden:true,copyLabel:'复制远端地址'});
+  assert.deepEqual(actual.commands.map(value=>value.message.command),['start','copyPort','stop']);
+ } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});

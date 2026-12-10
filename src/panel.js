@@ -171,28 +171,29 @@ kbd { font:10px var(--vscode-font-family,system-ui); border:1px solid var(--vsco
 
   <form id="configuration">
     <fieldset id="configFields">
-      <div class="mode-row"><label>通道类型<select id="kind"><option value="serial">串口</option><option value="probe">CMSIS-DAP 探针</option><option value="jlink">J-Link 探针</option><option value="flash">本机通用 Cortex-M</option></select></label><label>连接方式<select id="target"><option value="local">本机直连</option><option value="ssh" selected>SSH 映射</option></select></label>${embedded ? '' : '<button type="button" id="refreshAll">刷新设备</button>'}</div>
+      <div class="mode-row"><label>通道类型<select id="kind"><option value="serial">串口</option><option value="probe">CMSIS-DAP 探针</option><option value="jlink">J-Link 探针</option><option value="flash">本机通用 Cortex-M</option><option value="tcp">局域网 TCP</option></select></label><label id="targetRow">连接方式<select id="target"><option value="local">本机直连</option><option value="ssh" selected>SSH 映射</option></select></label>${embedded ? '' : '<button type="button" id="refreshAll">刷新设备</button>'}</div>
       <div class="route">
         <section class="panel card" aria-labelledby="localTitle">
-          <div class="card-head"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg><h2 id="localTitle">本机串口</h2><span class="kicker">LOCAL</span></div>
+          <div class="card-head"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg><h2 id="localTitle">本机串口</h2><span class="kicker" id="localKicker">LOCAL</span></div>
           <fieldset id="serialLocal"><div class="device-line"><label>USB 串口设备<select id="device" required aria-label="本机 USB 串口设备"><option value="">正在查找设备…</option></select></label>${embedded ? '' : '<button type="button" id="refresh" class="icon-button" title="刷新串口设备" aria-label="刷新串口设备"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 17.9 17"/></svg></button>'}</div>
           <div class="pair"><label>默认波特率<input id="baud" type="number" min="50" max="4000000" step="1" value="115200" list="baudRates" required inputmode="numeric"></label><label>当前参数<input id="serialSummary" value="8N1 · 无流控" readonly tabindex="-1" aria-label="当前串口参数摘要"></label></div>
           <div class="pair"><label>当前波特率<input id="currentBaud" value="未连接" readonly tabindex="-1" aria-label="当前已确认的波特率"></label><label class="check" id="allowRemoteBaudRow"><input id="allowRemoteBaud" type="checkbox">允许远端临时切换</label></div><p id="baudControlNote" class="hint">默认速率在重新连接时恢复；远端临时切速仅支持无流控。</p>
           <datalist id="baudRates"><option value="9600"><option value="19200"><option value="38400"><option value="57600"><option value="115200"><option value="230400"><option value="460800"><option value="921600"></datalist>
           <p class="hint">每个串口设备分别绑定；DAPLink 的 CDC 接口仅用于串口。</p></fieldset>
           <fieldset id="probeLocal" hidden disabled><label id="flashDriverRow" hidden>烧录与调试探针类型<select id="flashDriver"><option value="cmsisdap">CMSIS-DAP</option><option value="jlink">J-Link</option></select></label><label><span id="probeLabel">CMSIS-DAP 探针</span><select id="probeUID" required aria-label="探针唯一标识"><option value="">正在查找探针…</option></select></label><p id="probeModeNote" class="probe-note">仅建立远程探针通道，烧录/调试由远端工具操作</p><p id="jlinkProtocol" class="hint" hidden>pyOCD 探针通道，远端使用 pyOCD 客户端对接。</p><p id="probeBoundaryNote" class="hint">此处不连接目标 MCU，不执行复位、暂停或烧录。</p></fieldset>
+          <fieldset id="tcpLocal" hidden disabled><label>目标地址<input id="targetHost" type="text" required maxlength="253" placeholder="192.168.1.20 或设备主机名" spellcheck="false" autocomplete="off"></label><label>目标 TCP 端口<input id="targetPort" type="number" min="1" max="65535" step="1" value="80" required inputmode="numeric"></label><p class="hint">使用这台 Mac 能访问的局域网地址；支持 DNS、IPv4 和 IPv6。不会自动探测或发送应用数据。</p></fieldset>
         </section>
         <div class="route-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4"/></svg></div>
         <section class="panel card" aria-labelledby="remoteTitle">
           <div class="card-head"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M12 6.5h5m-5 11h5"/></svg><h2 id="remoteTitle">远端虚拟串口</h2><span class="kicker" id="routeKicker">SSH</span></div>
           <label id="hostRow">SSH 主机<select id="host" required><option value="">选择 SSH 主机</option></select></label>
           <fieldset id="serialRemote"><label><span id="portNameLabel">虚拟端口名称</span><input id="name" value="ttyBoard" required pattern="[A-Za-z][A-Za-z0-9_\-]{0,39}" maxlength="40" spellcheck="false" title="以字母开头，使用字母、数字、下划线或短横线，最多 40 个字符"></label></fieldset>
-          <fieldset id="probeRemote" hidden disabled><label>远端回环端口<input id="probePort" type="number" min="1024" max="65535" step="1" value="5555" required inputmode="numeric"></label><p class="hint">SSH 反向通道 · 仅监听远端 127.0.0.1</p></fieldset>
-          <label id="directEndpointRow" hidden>本机端点<input id="directEndpoint" value="启动后显示" readonly tabindex="-1"></label>
+          <fieldset id="probeRemote" hidden disabled><label><span id="remotePortLabel">远端回环端口</span><input id="probePort" type="number" min="1024" max="65535" step="1" value="5555" required inputmode="numeric"></label><p class="hint">SSH 反向通道 · 仅监听远端 127.0.0.1</p></fieldset>
+          <label id="directEndpointRow" hidden><span id="directEndpointLabel">本机端点</span><input id="directEndpoint" value="启动后显示" readonly tabindex="-1"></label>
           <p class="hint" id="routeNote">连接后，远端程序可通过虚拟端口双向收发。</p>
         </section>
       </div>
-      <details class="panel advanced"><summary>高级串口参数与路径详情</summary>
+      <details class="panel advanced"><summary id="advancedSummary">高级串口参数与路径详情</summary>
         <fieldset id="serialAdvanced"><div class="advanced-grid">
           <label>数据位<select id="dataBits"><option value="8">8</option><option value="7">7</option><option value="6">6</option><option value="5">5</option></select></label>
           <label>停止位<select id="stopBits"><option value="1">1</option><option value="2">2</option></select></label>
@@ -233,13 +234,16 @@ ${createLogBuffer.toString()}
   'use strict';
   const vscode = acquireVsCodeApi();
   const $ = id => document.getElementById(id);
-  const defaults = {kind:'serial',target:'ssh',device:'',host:'',name:'ttyBoard',baud:115200,allowRemoteBaud:false,dataBits:8,stopBits:1,parity:'none',flowControl:'none',probeUID:'',remotePort:5555,probeDriver:'cmsisdap'};
+  const defaults = {kind:'serial',target:'ssh',device:'',host:'',name:'ttyBoard',baud:115200,allowRemoteBaud:false,dataBits:8,stopBits:1,parity:'none',flowControl:'none',probeUID:'',remotePort:5555,probeDriver:'cmsisdap',targetHost:'',targetPort:80};
   const keys = Object.keys(defaults);
   const elementID = key => key === 'remotePort' ? 'probePort' : key === 'probeDriver' ? 'flashDriver' : key;
   const saved = vscode.getState() || {};
   const channels = new Map();
   let mappings = [], devices = [], hosts = [], probes = [], jlinks = [];
   const isProbe = kind => ['probe','jlink','flash'].includes(kind);
+  const isUart = kind => !kind || kind === 'serial';
+  const tcpAddress = (host,port) => (String(host).includes(':') && !String(host).startsWith('[') ? '[' + host + ']' : host) + ':' + port;
+  const validTcpForm = form => typeof form.targetHost === 'string' && /^[A-Za-z0-9_.:\[\]%-]{1,253}$/.test(form.targetHost) && Number.isInteger(form.targetPort) && form.targetPort >= 1 && form.targetPort <= 65535 && Number.isInteger(form.remotePort) && form.remotePort >= 1024 && form.remotePort <= 65535;
   const probeName = kind => kind === 'flash' ? '本机通用 Cortex-M' : kind === 'jlink' ? 'J-Link' : 'CMSIS-DAP';
   const physicalName = c => c.kind === 'jlink' || (c.kind === 'flash' && c.probeDriver === 'jlink') ? 'J-Link' : 'CMSIS-DAP';
   const probeDevices = (kind,driver) => kind === 'jlink' || (kind === 'flash' && driver === 'jlink') ? jlinks : probes;
@@ -327,7 +331,7 @@ ${createLogBuffer.toString()}
     mappings.forEach((item,index) => {
       const c = item.config || {};
       const direct = c.target === 'local';
-      const label = isProbe(c.kind) ? probeName(c.kind) + (direct ? '' : ' · ' + (c.remotePort || defaultProbePort(c.kind))) : (c.name || '通道 ' + (index + 1));
+      const label = c.kind === 'tcp' ? 'TCP · ' + tcpAddress(c.targetHost || '未设置目标',c.targetPort || 80) + ' → ' + (c.remotePort || 19080) : isProbe(c.kind) ? probeName(c.kind) + (direct ? '' : ' · ' + (c.remotePort || defaultProbePort(c.kind))) : (c.name || '通道 ' + (index + 1));
       addOption($('mapping'),item.id,label + ' · ' + (direct ? '本机' : c.host || '未选择 SSH 主机') + ' · ' + (phases[item.phase] || '未连接'));
     });
     $('mapping').value = selectedId || '';
@@ -343,8 +347,8 @@ ${createLogBuffer.toString()}
     const parity = {none:'N',even:'E',odd:'O'}[f.parity] || 'N';
     const flow = {none:'无流控',hardware:'硬件流控',software:'软件流控'}[f.flowControl] || '无流控';
     $('serialSummary').value = String(f.dataBits) + parity + f.stopBits + ' · ' + flow;
-    $('localPathLabel').textContent = isProbe(f.kind) ? (physicalName(f) === 'J-Link' ? '序列号' : '探针 UID') : '本机路径';
-    $('localPath').textContent = (isProbe(f.kind) ? f.probeUID : f.device) || '尚未选择设备';
+    $('localPathLabel').textContent = f.kind === 'tcp' ? '局域网目标' : isProbe(f.kind) ? (physicalName(f) === 'J-Link' ? '序列号' : '探针 UID') : '本机路径';
+    $('localPath').textContent = f.kind === 'tcp' ? tcpAddress(f.targetHost || '未设置目标',f.targetPort) : (isProbe(f.kind) ? f.probeUID : f.device) || '尚未选择设备';
   }
   function paintForm(c,force) {
     keys.filter(key => !['device','host','probeUID'].includes(key)).forEach(key => {
@@ -365,68 +369,86 @@ ${createLogBuffer.toString()}
   }
   function controls() {
     const c = current();
+    const tcp = c?.form.kind === 'tcp';
+    if (tcp) c.form.target = 'ssh';
+    if (tcp && monitorOpen) { monitorOpen = false; showMonitor(); }
     const probe = Boolean(c && isProbe(c.form.kind));
     const flash = Boolean(c && c.form.kind === 'flash');
     const direct = c?.form.target === 'local';
     const locked = !c || active(c.snapshot) || c.pending;
     $('configFields').disabled = locked;
-    ['serialLocal','serialRemote','serialAdvanced'].forEach(id => { $(id).hidden = probe; $(id).disabled = locked || probe; });
+    ['serialLocal','serialAdvanced'].forEach(id => { $(id).hidden = probe || tcp; $(id).disabled = locked || probe || tcp; });
+    $('serialRemote').hidden = probe;
+    $('serialRemote').disabled = locked || probe;
+    $('name').required = !tcp;
+    $('tcpLocal').hidden = !tcp;
+    $('tcpLocal').disabled = locked || !tcp;
+    $('targetRow').hidden = tcp;
+    $('target').disabled = locked || tcp;
+    if (tcp) $('target').value = 'ssh';
     $('probeLocal').hidden = !probe;
     $('probeLocal').disabled = locked || !probe;
-    $('probeRemote').hidden = !probe || direct;
-    $('probeRemote').disabled = locked || !probe || direct;
+    $('probeRemote').hidden = (!probe && !tcp) || direct;
+    $('probeRemote').disabled = locked || (!probe && !tcp) || direct;
     $('hostRow').hidden = direct;
     $('host').disabled = locked || direct;
-    $('directEndpointRow').hidden = !direct;
-    $('sender').hidden = probe;
+    $('directEndpointRow').hidden = !direct && !tcp;
+    $('directEndpointLabel').textContent = tcp ? '远端回环地址' : '本机端点';
+    $('remotePortLabel').textContent = tcp ? '远端访问端口' : '远端回环端口';
+    $('sender').hidden = probe || tcp;
+    $('toggleMonitor').hidden = tcp;
+    $('refreshAll').hidden = tcp;
     $('allowRemoteBaudRow').hidden = direct;
     $('allowRemoteBaud').disabled = locked || probe || direct || c.form.flowControl !== 'none';
     $('baudControlNote').textContent = direct ? '本机直连使用默认波特率。停止后可修改速率。' : c && c.form.flowControl !== 'none' ? '远端临时切速仅支持无流控；普通流控映射仍可使用。' : '远端切速需要显式授权；重新连接使用默认速率。';
     const rate = c && c.snapshot.currentBaud;
     $('currentBaud').value = c && c.snapshot.phase === 'connected' && Number.isInteger(rate) ? String(rate) + (c.snapshot.baudChanging ? '（切换中）' : '') : '未连接';
-    $('counters').hidden = probe;
-    $('localTitle').textContent = flash ? '本机通用 Cortex-M' : probe ? '本机 ' + probeName(c.form.kind) : '本机串口';
+    $('counters').hidden = probe || tcp;
+    $('localTitle').textContent = tcp ? '局域网服务' : flash ? '本机通用 Cortex-M' : probe ? '本机 ' + probeName(c.form.kind) : '本机串口';
+    $('localKicker').textContent = tcp ? 'LAN' : 'LOCAL';
+    $('advancedSummary').textContent = tcp ? 'TCP 隧道详情' : '高级串口参数与路径详情';
     $('probeLabel').textContent = c ? physicalName(c.form) + ' 探针' : '探针';
     $('flashDriverRow').hidden = !flash;
     $('flashDriver').disabled = locked || !flash;
     $('probeModeNote').textContent = flash ? (direct ? '从本机终端提交固件/ELF 和批量调试命令，使用 --chip-config 选择芯片及设备包。' : 'NAS 项目用 --chip-config 选择芯片型号与设备包；上传固件/ELF 与批量调试命令，在 Mac 烧录与调试') : direct ? '本机 pyOCD 可通过回环端点访问探针。' : '仅建立远程探针通道，烧录/调试由远端工具操作';
     $('probeBoundaryNote').textContent = flash ? '备份全部配置 Flash，保留完整回读和受保护区域校验。HC32F002 预设继续可用。启动服务不会自动烧录或调试。' : '此处不连接目标 MCU，不执行复位、暂停或烧录。';
     $('jlinkProtocol').hidden = !c || c.form.kind !== 'jlink' || direct;
-    $('remoteTitle').textContent = direct ? (flash ? '本机烧录与调试调用入口' : probe ? '本机探针回环端点' : '本机直连') : flash ? 'NAS 烧录与调试调用入口' : probe ? '远端探针通道' : '远端虚拟串口';
+    $('remoteTitle').textContent = tcp ? '远端访问入口' : direct ? (flash ? '本机烧录与调试调用入口' : probe ? '本机探针回环端点' : '本机直连') : flash ? 'NAS 烧录与调试调用入口' : probe ? '远端探针通道' : '远端虚拟串口';
     $('routeKicker').textContent = direct ? 'LOCAL' : 'SSH';
-    $('portNameLabel').textContent = direct ? '通道名称' : '虚拟端口名称';
-    $('routeNote').textContent = direct ? (flash ? '启动后复制调用命令，在这台 Mac 的终端运行。' : probe ? '回环端点只在这台 Mac 上可用。' : '在当前面板收发 UART，接收日志保存在 Mac。') : probe ? '' : '连接后，远端程序可通过虚拟端口双向收发。';
+    $('portNameLabel').textContent = direct || tcp ? '通道名称' : '虚拟端口名称';
+    $('routeNote').textContent = tcp ? '远端通过 127.0.0.1 访问，再由 Mac 连接局域网目标；隧道建立不代表目标服务已验证。' : direct ? (flash ? '启动后复制调用命令，在这台 Mac 的终端运行。' : probe ? '回环端点只在这台 Mac 上可用。' : '在当前面板收发 UART，接收日志保存在 Mac。') : probe ? '' : '连接后，远端程序可通过虚拟端口双向收发。';
     $('routeNote').hidden = !direct && probe;
-    $('logTitle').textContent = flash ? '本机通用 Cortex-M服务状态' : probe ? '探针通道状态' : '实时收发日志';
-    $('emptyTitle').textContent = flash ? (direct ? '等待本机提交烧录或调试任务' : '等待 NAS 提交烧录或调试任务') : probe ? '等待建立探针通道' : '等待串口数据';
-    $('emptyHint').textContent = flash ? '复制调用命令后追加 --chip-config <路径>；GDB 与 GDB Server 在 Mac 本机运行' : probe ? (direct ? '启动后用本机 pyOCD 客户端连接端点' : '这里只建立传输通道；芯片烧录和调试由远端工具操作') : '启动通道后，接收数据与发送记录会显示在这里';
-    const available = c && (probe ? probeDevices(c.form.kind,c.form.probeDriver).some(p => p.uid === c.form.probeUID) : devices.some(d => d.device === c.form.device));
+    $('logTitle').textContent = tcp ? 'TCP 隧道状态' : flash ? '本机通用 Cortex-M服务状态' : probe ? '探针通道状态' : '实时收发日志';
+    $('emptyTitle').textContent = tcp ? '等待建立 TCP 隧道' : flash ? (direct ? '等待本机提交烧录或调试任务' : '等待 NAS 提交烧录或调试任务') : probe ? '等待建立探针通道' : '等待串口数据';
+    $('emptyHint').textContent = tcp ? '数据由 SSH 原生转发；这里只显示连接状态，不记录 TCP 载荷。' : flash ? '复制调用命令后追加 --chip-config <路径>；GDB 与 GDB Server 在 Mac 本机运行' : probe ? (direct ? '启动后用本机 pyOCD 客户端连接端点' : '这里只建立传输通道；芯片烧录和调试由远端工具操作') : '启动通道后，接收数据与发送记录会显示在这里';
+    const available = c && (tcp ? validTcpForm(c.form) : probe ? probeDevices(c.form.kind,c.form.probeDriver).some(p => p.uid === c.form.probeUID) : devices.some(d => d.device === c.form.device));
     $('start').disabled = locked || !available || (!direct && !c.form.host);
     $('start').hidden = ${embedded} && Boolean(c && locked);
-    $('start').textContent = c && (c.snapshot.phase === 'starting' || c.pending) ? '正在连接…' : (flash ? '启动本机通用 Cortex-M服务' : probe ? '建立探针通道' : direct ? '打开本机串口' : '绑定并启动');
+    $('start').textContent = c && (c.snapshot.phase === 'starting' || c.pending) ? '正在连接…' : (tcp ? '建立 TCP 映射' : flash ? '启动本机通用 Cortex-M服务' : probe ? '建立探针通道' : direct ? '打开本机串口' : '绑定并启动');
     $('stop').disabled = !c || !locked || c.stopRequested;
     $('stop').hidden = ${embedded} && (!c || !locked);
-    $('stop').textContent = c && (c.stopRequested || c.snapshot.phase === 'stopping') ? '正在停止…' : direct ? '停止通道' : '停止映射';
+    $('stop').textContent = c && (c.stopRequested || c.snapshot.phase === 'stopping') ? '正在停止…' : tcp ? '停止 TCP 映射' : direct ? '停止通道' : '停止映射';
     $('remove').disabled = !c || locked || mappings.length <= 1;
     $('sendTarget').textContent = c ? serialLabel({config:c.form},mappings.findIndex(item => item.id === c.id)) + (c.form.device ? ' · ' + c.form.device : '') : '尚未选择发送通道';
-    $('send').disabled = !c || probe || c.stopRequested || c.snapshot.phase !== 'connected' || c.snapshot.baudChanging || !payload();
-    $('sendText').disabled = !c || probe;
-    $('sendMode').disabled = !c || probe;
-    $('newline').disabled = !c || probe || $('sendMode').value === 'hex';
+    $('send').disabled = !c || probe || tcp || c.stopRequested || c.snapshot.phase !== 'connected' || c.snapshot.baudChanging || !payload();
+    $('sendText').disabled = !c || probe || tcp;
+    $('sendMode').disabled = !c || probe || tcp;
+    $('newline').disabled = !c || probe || tcp || $('sendMode').value === 'hex';
     const endpoint = direct ? c?.snapshot.local : c?.snapshot.remote;
     const address = endpoint?.endpoint || endpoint?.port;
     const live = c?.snapshot.phase === 'connected' && !c.stopRequested && Boolean(c.snapshot.session);
     const displayAddress = address && (live ? address : '已失效');
-    $('directEndpoint').value = displayAddress || (direct && !probe ? c.form.device : '') || '启动后显示';
+    $('directEndpoint').value = displayAddress || (tcp ? '127.0.0.1:' + c.form.remotePort : direct && !probe ? c.form.device : '') || '启动后显示';
     $('endpointLabel').textContent = direct ? '本机端点' : '远端端点';
     $('remotePort').textContent = displayAddress || '连接后生成';
-    $('logPathLabel').textContent = direct ? '本机日志' : 'NAS 日志';
-    $('remoteLog').textContent = endpoint?.log || (probe ? (flash ? '按任务保留' : '探针通道无 UART 日志') : '连接后生成');
+    $('logPathLabel').textContent = tcp ? '数据日志' : direct ? '本机日志' : 'NAS 日志';
+    $('remoteLog').textContent = tcp ? '不记录 TCP 载荷' : endpoint?.log || (probe ? (flash ? '按任务保留' : '探针通道无 UART 日志') : '连接后生成');
     $('remoteStatus').textContent = endpoint?.status ? (live ? endpoint.status : '已失效') : '未提供';
-    $('openLog').disabled = !endpoint?.log;
+    $('openLog').hidden = tcp;
+    $('openLog').disabled = tcp || !endpoint?.log;
     $('openLog').textContent = direct ? '打开本机日志' : '打开 NAS 日志';
     $('copyPort').disabled = !live || !address;
-    $('copyPort').textContent = flash ? '复制调用命令' : probe ? '复制探针端点' : direct ? '复制本机串口路径' : '复制远端端口';
+    $('copyPort').textContent = tcp ? '复制远端地址' : flash ? '复制调用命令' : probe ? '复制探针端点' : direct ? '复制本机串口路径' : '复制远端端口';
     $('copyPort').title = flash ? '追加 --chip-config <路径> 选择芯片；F002 预设也可继续使用原有参数' : '';
   }
   function message(text,error) {
@@ -458,7 +480,7 @@ ${createLogBuffer.toString()}
   }
   function frameChannel(incoming) {
     const c = channels.get(incoming?.id);
-    if (!c || isProbe(c.form.kind) || c.stopRequested || c.snapshot.phase !== 'connected' || typeof incoming.session !== 'string' || incoming.session !== c.snapshot.session) return null;
+    if (!c || !isUart(c.form.kind) || c.stopRequested || c.snapshot.phase !== 'connected' || typeof incoming.session !== 'string' || incoming.session !== c.snapshot.session) return null;
     return c;
   }
   function appendFrame(incoming,time) {
@@ -492,11 +514,11 @@ ${createLogBuffer.toString()}
   }
   function paneChannel(pane) {
     const c = channels.get(pane.binding);
-    return c && !isProbe(c.snapshot.config?.kind) ? c : null;
+    return c && isUart(c.snapshot.config?.kind) ? c : null;
   }
   function updateMonitor() {
     if (!monitorOpen) return;
-    const available = mappings.flatMap((item,index) => isProbe(item.config?.kind) ? [] : [{value:item.id,label:serialLabel(item,index)}]);
+    const available = mappings.flatMap((item,index) => isUart(item.config?.kind) ? [{value:item.id,label:serialLabel(item,index)}] : []);
     const preferred = [selectedId,...available.map(item => item.value)];
     const occupied = new Set(panes.map(pane => pane.binding));
     const signature = JSON.stringify(available);
@@ -689,7 +711,7 @@ ${createLogBuffer.toString()}
   }
   function send() {
     const c = current();
-    if (!c || isProbe(c.form.kind) || c.stopRequested || c.snapshot.phase !== 'connected' || c.snapshot.baudChanging || !payload()) return;
+    if (!c || !isUart(c.form.kind) || c.stopRequested || c.snapshot.phase !== 'connected' || c.snapshot.baudChanging || !payload()) return;
     const hex = $('sendMode').value === 'hex';
     if (hex) {
       const compact = $('sendText').value.replace(/\s/g,'');
@@ -702,16 +724,20 @@ ${createLogBuffer.toString()}
     const c = current(); if (!c || active(c.snapshot) || c.pending) return;
     c.edited = true;
     const previousKind = c.form.kind;
-    c.form[key] = key === 'allowRemoteBaud' ? $(elementID(key)).checked : ['baud','dataBits','stopBits','remotePort'].includes(key) ? Number($(elementID(key)).value) : $(elementID(key)).value;
+    c.form[key] = key === 'allowRemoteBaud' ? $(elementID(key)).checked : ['baud','dataBits','stopBits','remotePort','targetPort'].includes(key) ? Number($(elementID(key)).value) : $(elementID(key)).value;
     if ((key === 'flowControl' && c.form.flowControl !== 'none') || (key === 'target' && c.form.target === 'local')) {
       c.form.allowRemoteBaud = false;
       $('allowRemoteBaud').checked = false;
     }
     if (key === 'kind' && c.form.kind !== previousKind) {
-      if (isProbe(c.form.kind)) {
+      if (c.form.kind === 'tcp') {
+        c.form.target = 'ssh';
+        c.form.allowRemoteBaud = false;
+        if ([5555,19020,5566].includes(c.form.remotePort)) c.form.remotePort = 19080;
+      } else if (isProbe(c.form.kind)) {
         if (c.form.kind === 'flash' && previousKind !== 'flash') c.form.probeDriver = previousKind === 'jlink' ? 'jlink' : 'cmsisdap';
         c.form.probeUID = probeDevices(c.form.kind,c.form.probeDriver)[0]?.uid || '';
-        if ([5555,19020,5566].includes(c.form.remotePort)) c.form.remotePort = defaultProbePort(c.form.kind);
+        if ([5555,19020,5566,19080].includes(c.form.remotePort)) c.form.remotePort = defaultProbePort(c.form.kind);
       } else c.form.probeUID = '';
       paintForm(c,true);
     }
@@ -724,15 +750,15 @@ ${createLogBuffer.toString()}
   $('configuration').addEventListener('submit',event => {
     event.preventDefault(); const c = current();
     if (!c || active(c.snapshot) || c.pending || !$('configuration').reportValidity()) return;
-    const available = isProbe(c.form.kind) ? probeDevices(c.form.kind,c.form.probeDriver).some(p => p.uid === c.form.probeUID) : devices.some(d => d.device === c.form.device);
+    const available = c.form.kind === 'tcp' ? validTcpForm(c.form) : isProbe(c.form.kind) ? probeDevices(c.form.kind,c.form.probeDriver).some(p => p.uid === c.form.probeUID) : devices.some(d => d.device === c.form.device);
     if (!available || (c.form.target !== 'local' && !c.form.host)) return;
     c.edited = true; c.pending = true; captureSender(); save(); controls();
-    message(isProbe(c.form.kind) ? '正在建立探针通道…' : c.form.target === 'local' ? '正在打开本机串口…' : '正在建立当前串口映射…',false);
+    message(c.form.kind === 'tcp' ? '正在建立 TCP 隧道…' : isProbe(c.form.kind) ? '正在建立探针通道…' : c.form.target === 'local' ? '正在打开本机串口…' : '正在建立当前串口映射…',false);
     post('start',{config:Object.assign({},c.form)});
   });
   ['refresh','refreshAll'].forEach(id => $(id)?.addEventListener('click',() => { message('正在刷新串口设备、CMSIS-DAP 与 J-Link 探针…',false); post('refresh'); }));
   $('stop').addEventListener('click',() => { const c = current(); if(!c || c.stopRequested) return; c.stopRequested = true; controls(); post('stop'); message('正在停止当前通道…',false); });
-  $('openLog').addEventListener('click',() => post('openLog'));
+  $('openLog').addEventListener('click',() => { if (!$('openLog').disabled) post('openLog'); });
   $('copyPort').addEventListener('click',() => { if (!$('copyPort').disabled) post('copyPort'); });
   $('clear').addEventListener('click',() => {
     const c = current();
@@ -747,6 +773,7 @@ ${createLogBuffer.toString()}
   $('sendText').addEventListener('keydown',event => { if((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); send(); } });
   ['sendText','sendMode','newline'].forEach(id => $(id).addEventListener('input',() => { captureSender(); sendOptions(); save(); }));
   $('toggleMonitor').addEventListener('click',() => {
+    if (current()?.form.kind === 'tcp') return;
     captureSender();
     monitorOpen = !monitorOpen;
     showMonitor();
@@ -836,7 +863,7 @@ ${createLogBuffer.toString()}
         if (!active(item) || (replaced && connected)) c.stopRequested = false;
         c.pending = false;
         c.snapshot = item;
-        if (isProbe(c.form.kind)) {
+        if (!isUart(c.form.kind)) {
           if (isNew || old.phase !== item.phase || old.message !== item.message) appendLog(c,'status',item.message || phases[item.phase]);
         } else {
           if (wasConnected && !isNew && (replaced || !connected)) appendLog(c,'session',connected ? '上一个串口会话已结束' : '串口会话结束 · ' + (phases[item.phase] || phases.idle));
